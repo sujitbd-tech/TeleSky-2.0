@@ -1,0 +1,55 @@
+name: Generate TeleSky Release Signing Key
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  generate-signing-key:
+    name: Generate one-time release keystore
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate signing secrets
+        shell: bash
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$KEYSTORE_PASSWORD" || { echo "::error::Missing RELEASE_KEYSTORE_PASSWORD Actions secret."; exit 1; }
+          test -n "$KEY_ALIAS" || { echo "::error::Missing RELEASE_KEY_ALIAS Actions secret."; exit 1; }
+          test -n "$KEY_PASSWORD" || { echo "::error::Missing RELEASE_KEY_PASSWORD Actions secret."; exit 1; }
+
+      - name: Generate signing keystore
+        shell: bash
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          keytool -genkeypair -v \
+            -keystore telesky-release.jks \
+            -storetype JKS \
+            -alias "$KEY_ALIAS" \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass:env KEYSTORE_PASSWORD \
+            -keypass:env KEY_PASSWORD \
+            -dname "CN=TeleSky, OU=Android, O=TeleSky, L=Dhaka, ST=Dhaka, C=BD"
+          keytool -list -keystore telesky-release.jks -storepass:env KEYSTORE_PASSWORD
+
+      - name: Upload keystore to a private GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="signing-key-${GITHUB_RUN_ID}"
+          gh release create "$TAG" telesky-release.jks \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "TeleSky signing key backup (private)" \
+            --notes "Password-protected signing keystore. Keep private and download a secure offline backup." \
+            --latest=false
