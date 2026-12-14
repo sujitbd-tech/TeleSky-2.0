@@ -197,7 +197,7 @@ fun TeleSkyUpdaterCard() {
                             status = "Checking for updates…"
                             try {
                                 val latest = withContext(Dispatchers.IO) {
-                                    val connection = (URL("https://raw.githubusercontent.com/sujitsaha26/TeleSky-Releases/main/latest.json").openConnection() as HttpURLConnection)
+                                    val connection = (URL("https://raw.githubusercontent.com/sujitbd-tech/TeleSky-2.0/main/latest.json").openConnection() as HttpURLConnection)
                                     connection.connectTimeout = 12000
                                     connection.readTimeout = 12000
                                     connection.requestMethod = "GET"
@@ -218,7 +218,7 @@ fun TeleSkyUpdaterCard() {
                                         connection.disconnect()
                                     }
                                 }
-                                require(latest.apkUrl.startsWith("https://github.com/sujitsaha26/TeleSky-Releases/")) {
+                                require(latest.apkUrl.startsWith("https://github.com/sujitbd-tech/TeleSky-2.0/")) {
                                     "The update source is not trusted."
                                 }
                                 require(latest.sha256.matches(Regex("[a-fA-F0-9]{64}"))) {
