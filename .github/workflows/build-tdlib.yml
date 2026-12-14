@@ -1,0 +1,85 @@
+name: Build official TDLib for TeleSky Android
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/build-tdlib.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build-tdlib:
+    name: Build TDLib Android libraries
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout TeleSky
+        uses: actions/checkout@v4
+
+      - name: Checkout official TDLib source
+        uses: actions/checkout@v4
+        with:
+          repository: tdlib/td
+          ref: master
+          path: tdlib-source
+
+      - name: Free runner disk space
+        run: |
+          set -euo pipefail
+          echo "Disk before cleanup:"
+          df -h /
+          sudo apt-get clean
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost
+          sudo rm -rf /usr/local/lib/android/sdk/system-images
+          docker system prune --all --force
+          echo "Disk after cleanup:"
+          df -h /
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Configure TDLib for a lower-resource Android build
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          dockerfile = Path("tdlib-source/example/android/Dockerfile")
+          source = dockerfile.read_text()
+          needle = 'RUN td/example/android/build-tdlib.sh SDK'
+          patch = "RUN sed -i 's/-DCMAKE_BUILD_TYPE=RelWithDebInfo/-DTD_ENABLE_LTO=OFF -DCMAKE_BUILD_TYPE=Release -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=OFF/' /home/td/example/android/build-tdlib.sh && sed -i 's/ABIS=\${7:-\"arm64-v8a armeabi-v7a x86_64 x86\"}/ABIS=\${7:-\"arm64-v8a\"}/' /home/td/example/android/build-tdlib.sh && sed -i 's/cmake --build \. --target tdjni/cmake --build . --target tdjni -- -j2/' /home/td/example/android/build-tdlib.sh && sed -i 's/cmake --build \. ||/cmake --build . -- -j2 ||/' /home/td/example/android/build-tdlib.sh"
+          if needle not in source:
+              raise SystemExit("Could not locate official TDLib build command in Dockerfile")
+          dockerfile.write_text(source.replace(needle, patch + chr(10) + needle, 1))
+          print("Patched official TDLib Dockerfile for arm64-v8a, Release, no LTO, and two build jobs.")
+          PY
+          grep -n "DTD_ENABLE_LTO\|ABIS=\|cmake --build" tdlib-source/example/android/Dockerfile
+
+      - name: Build official TDLib Android Java libraries
+        run: |
+          set -euo pipefail
+          mkdir -p tdlib-output
+          df -h /
+          docker buildx build \
+            --no-cache \
+            --file tdlib-source/example/android/Dockerfile \
+            --output type=local,dest=tdlib-output \
+            tdlib-source/example/android
+          test -s tdlib-output/tdlib.zip
+          df -h /
+
+      - name: Publish TDLib package to dedicated GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: tdlib-latest
+          name: TeleSky TDLib Runtime
+          body: |
+            Official TDLib Android Java bindings and arm64-v8a native library.
+            This dedicated release asset is used by the TeleSky APK workflow,
+            avoiding GitHub Actions artifact storage limits.
+          files: tdlib-output/tdlib.zip
+          overwrite_files: true
+          prerelease: true
+          make_latest: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
