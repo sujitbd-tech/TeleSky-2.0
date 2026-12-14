@@ -1,0 +1,138 @@
+name: Publish signed TeleSky release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Validate required secrets
+        shell: bash
+        env:
+          STORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$STORE_PASSWORD"
+          test -n "$KEY_ALIAS"
+          test -n "$KEY_PASSWORD"
+
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-36 build-tools;36.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.13"
+
+      - name: Create Gradle wrapper
+        run: gradle wrapper --gradle-version 8.13
+
+      - name: Download TDLib
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p tdlib-artifact
+          gh release download tdlib-latest --repo "$GITHUB_REPOSITORY" --pattern tdlib.zip --dir tdlib-artifact
+          test -s tdlib-artifact/tdlib.zip
+
+      - name: Download private signing key
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # Use the signing key that "Generate TeleSky Release Signing Key" stored in this
+          # repository (the oldest one, so the app signature never changes by accident).
+          KEY_TAG="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName --jq '.[].tagName' | grep '^signing-key-' | tail -n 1 || true)"
+          test -n "$KEY_TAG" || { echo "::error::No signing-key release found. Run the 'Generate TeleSky Release Signing Key' workflow first."; exit 1; }
+          echo "Using signing key release: $KEY_TAG"
+          gh release download "$KEY_TAG" --repo "$GITHUB_REPOSITORY" --pattern telesky-release.jks --dir .
+          test -s telesky-release.jks
+          chmod 600 telesky-release.jks
+
+      - name: Integrate TDLib
+        run: |
+          set -euo pipefail
+          mkdir -p tdlib-package
+          unzip -q tdlib-artifact/tdlib.zip -d tdlib-package
+          test -f tdlib-package/tdlib/java/org/drinkless/tdlib/Client.java
+          test -f tdlib-package/tdlib/java/org/drinkless/tdlib/TdApi.java
+          test -f tdlib-package/tdlib/libs/arm64-v8a/libtdjni.so
+          mkdir -p app/src/main/jniLibs/arm64-v8a
+          cp -R tdlib-package/tdlib/java/. app/src/main/java/
+          cp tdlib-package/tdlib/libs/arm64-v8a/libtdjni.so app/src/main/jniLibs/arm64-v8a/
+
+      - name: Build release APK
+        env:
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+          ORG_GRADLE_PROJECT_releaseStorePassword: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          ORG_GRADLE_PROJECT_releaseKeyAlias: ${{ secrets.RELEASE_KEY_ALIAS }}
+          ORG_GRADLE_PROJECT_releaseKeyPassword: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          ./gradlew :app:assembleRelease --stacktrace -PtelegramApiId="$TELEGRAM_API_ID" -PtelegramApiHash="$TELEGRAM_API_HASH"
+          APK="app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$APK"
+          mkdir -p release-output
+          cp "$APK" release-output/TeleSky.apk
+          SHA256="$(sha256sum release-output/TeleSky.apk | awk '{print $1}')"
+          # Read the version from the Gradle file so it can never get out of sync.
+          VERSION_CODE="$(sed -nE 's/^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*([0-9]+).*/\1/p' app/build.gradle.kts | head -n 1)"
+          VERSION_NAME="$(sed -nE 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' app/build.gradle.kts | head -n 1)"
+          test -n "$VERSION_CODE"
+          test -n "$VERSION_NAME"
+          cat > release-output/latest.json <<EOF
+          {
+            "versionCode": $VERSION_CODE,
+            "versionName": "$VERSION_NAME",
+            "apkUrl": "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/TeleSky.apk",
+            "sha256": "$SHA256",
+            "changelog": [
+              "Fixes sign-out and account switching getting stuck on connecting.",
+              "Library now syncs automatically when the app opens and channels load reliably.",
+              "Fixes the in-app update install permission and transfers stuck on Waiting for Internet.",
+              "Big downloads no longer freeze the app and failed uploads are now reported."
+            ]
+          }
+          EOF
+
+      - name: Publish APK and update info to this repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          VERSION="$(jq -r .versionName release-output/latest.json)"
+          TAG="v${VERSION}"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-output/TeleSky.apk --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "TeleSky $VERSION" --notes "Signed TeleSky Android release." --latest
+          else
+            gh release create "$TAG" release-output/TeleSky.apk --repo "$GITHUB_REPOSITORY" --title "TeleSky $VERSION" --notes "Signed TeleSky Android release." --latest
+          fi
+          cp release-output/latest.json latest.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add latest.json
+          git commit -m "Publish TeleSky $VERSION update info" || echo "No change"
+          git push
