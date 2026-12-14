@@ -1,0 +1,12 @@
+{
+  "versionCode": 21,
+  "versionName": "2.2.17",
+  "apkUrl": "https://github.com/sujitbd-tech/TeleSky-2.0/releases/latest/download/TeleSky.apk",
+  "sha256": "1e287cb38e9b535829e827d90d1e04592f8c56659014c913fee547acb82451c5",
+  "changelog": [
+    "Fixes sign-out and account switching getting stuck on connecting.",
+    "Library now syncs automatically when the app opens and channels load reliably.",
+    "Fixes the in-app update install permission and transfers stuck on Waiting for Internet.",
+    "Big downloads no longer freeze the app and failed uploads are now reported."
+  ]
+}
