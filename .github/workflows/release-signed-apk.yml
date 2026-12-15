@@ -109,8 +109,7 @@ jobs:
             "apkUrl": "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/TeleSky.apk",
             "sha256": "$SHA256",
             "changelog": [
-              "New Auto Backup in Settings: Camera photos and videos upload to your Telegram channel automatically.",
-              "Wi-Fi only by default; mobile data is optional and shows a notification while it is used."
+              "TeleSky title size adjusted to look better."
             ]
           }
           EOF
