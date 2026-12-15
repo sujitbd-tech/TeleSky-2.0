@@ -178,6 +178,18 @@ object TelegramAuthManager {
     private val previewCallbacks = ConcurrentHashMap<Int, (TdApi.File) -> Unit>()
     private val mutableImagePreviewPaths = MutableStateFlow<Map<Int, String>>(emptyMap())
     val imagePreviewPaths = mutableImagePreviewPaths.asStateFlow()
+    private val mutableImagePreviewProgress = MutableStateFlow<Map<Int, Int>>(emptyMap())
+    val imagePreviewProgress = mutableImagePreviewProgress.asStateFlow()
+
+    private fun reportImagePreviewProgress(file: TdApi.File) {
+        val local = file.local ?: return
+        val total = if (file.size > 0L) file.size else file.expectedSize
+        if (total <= 0L) return
+        val percent = ((local.downloadedSize * 100L) / total).toInt().coerceIn(0, 99)
+        if (mutableImagePreviewProgress.value[file.id] != percent) {
+            mutableImagePreviewProgress.update { it + (file.id to percent) }
+        }
+    }
     private val mutableVideoStreamProgress = MutableStateFlow<Map<Int, Int>>(emptyMap())
     val videoStreamProgress = mutableVideoStreamProgress.asStateFlow()
 
@@ -203,7 +215,7 @@ object TelegramAuthManager {
         val limit = requestedBytes.coerceAtLeast(1).toLong()
         val startLatch = CountDownLatch(1)
         val startError = AtomicReference<String?>(null)
-        activeClient.send(TdApi.DownloadFile(fileId, 32, offset.coerceAtLeast(0L), limit, false)) { result ->
+        activeClient.send(TdApi.DownloadFile(fileId, 32, offset.coerceAtLeast(0L), 0L, false)) { result ->
             if (result is TdApi.Error) startError.set(result.message)
             startLatch.countDown()
         }
@@ -252,7 +264,7 @@ object TelegramAuthManager {
                     return VideoStreamChunk(local.path, local.downloadOffset, limit, false)
                 }
             }
-            Thread.sleep(120L)
+            Thread.sleep(40L)
         }
         throw java.io.IOException("Video stream timed out. Please try again.")
     }
@@ -1355,7 +1367,9 @@ object TelegramAuthManager {
 
         fun acceptIfReady(file: TdApi.File): Boolean {
             val local = file.local
+            if (local != null && !local.isDownloadingCompleted) reportImagePreviewProgress(file)
             if (local != null && local.isDownloadingCompleted && local.path.isNotBlank() && File(local.path).isFile) {
+                mutableImagePreviewProgress.update { it - fileId }
                 mutableImagePreviewPaths.update { it + (fileId to local.path) }
                 finishOnce()
                 return true
@@ -1389,9 +1403,9 @@ object TelegramAuthManager {
                     activeClient.send(TdApi.GetFile(fileId)) { result ->
                         if (finished.get()) return@send
                         if (result is TdApi.File && acceptIfReady(result)) return@send
-                        if (pollCount == 8 && downloadAttempts < 2) requestDownload()
+                        if (pollCount == 20 && downloadAttempts < 2) requestDownload()
                         if (!finished.get()) {
-                            previewScheduler.schedule({ pollForCompletion() }, 700L, java.util.concurrent.TimeUnit.MILLISECONDS)
+                            previewScheduler.schedule({ pollForCompletion() }, 250L, java.util.concurrent.TimeUnit.MILLISECONDS)
                         }
                     }
                 }
@@ -1403,7 +1417,7 @@ object TelegramAuthManager {
             if (result is TdApi.File && acceptIfReady(result)) return@send
             requestDownload()
             if (!finished.get()) {
-                previewScheduler.schedule({ pollForCompletion() }, 700L, java.util.concurrent.TimeUnit.MILLISECONDS)
+                previewScheduler.schedule({ pollForCompletion() }, 250L, java.util.concurrent.TimeUnit.MILLISECONDS)
             }
         }
     }

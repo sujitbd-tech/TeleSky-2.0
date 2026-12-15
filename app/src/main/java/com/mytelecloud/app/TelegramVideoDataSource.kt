@@ -20,7 +20,7 @@ class TelegramVideoDataSource(
 ) : DataSource {
     companion object {
         const val SCHEME = "teleskyvideo"
-        private const val RANGE_BYTES = 512 * 1024
+        private const val RANGE_BYTES = 1024 * 1024
     }
 
     private var currentUri: Uri? = null

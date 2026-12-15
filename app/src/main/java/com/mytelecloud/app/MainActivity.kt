@@ -2545,7 +2545,24 @@ private fun CloudFileCard(
                             }
                     )
                 } else {
-                    Text("Loading photo preview…", color = Color.White, fontSize = 14.sp)
+                    val progressMap by TelegramAuthManager.imagePreviewProgress.collectAsState()
+                    val thumbPct = progressMap[viewerItem.previewFileId ?: -1] ?: 0
+                    val fullPct = progressMap[viewerItem.id] ?: 0
+                    val shownPct by androidx.compose.animation.core.animateIntAsState(
+                        targetValue = maxOf(thumbPct, fullPct), label = "photoLoadPercent"
+                    )
+                    Column(
+                        modifier = Modifier.fillMaxWidth(0.7f),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text("Loading photo… $shownPct%", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.height(10.dp))
+                        LinearProgressIndicator(
+                            progress = { shownPct / 100f },
+                            modifier = Modifier.fillMaxWidth(),
+                            color = CloudGreen
+                        )
+                    }
                 }
                 IconButton(
                     onClick = {
