@@ -109,7 +109,8 @@ jobs:
             "apkUrl": "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/TeleSky.apk",
             "sha256": "$SHA256",
             "changelog": [
-              "Bigger TeleSky title on the home screen."
+              "Selecting files now pins a Download / Delete bar at the top while you scroll.",
+              "Photos now show a date timeline (Today, Yesterday, months) with per-day Select."
             ]
           }
           EOF

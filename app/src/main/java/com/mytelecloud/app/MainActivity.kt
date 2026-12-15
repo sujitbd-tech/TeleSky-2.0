@@ -90,6 +90,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.stickyHeader
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -1880,6 +1881,33 @@ private fun FilesBrowserScreen(
     }
     val gridColumns = if (viewMode == "Grid" || viewMode == "Medium Icons") 2 else 3
     val visibleFileRows = remember(visibleFiles, gridColumns) { visibleFiles.chunked(gridColumns) }
+    val timelineSections = remember(visibleFiles, selectedCategory, sortMode, viewMode) {
+        if (selectedCategory == "Photos" && (sortMode == "Newest first" || sortMode == "Oldest first") &&
+            (viewMode == "Grid" || viewMode == "Medium Icons")) {
+            photoTimelineSections(visibleFiles)
+        } else emptyList()
+    }
+    val cardRow: @Composable (List<CloudFileItem>) -> Unit = { rowItems ->
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            rowItems.forEach { item ->
+                CloudFileCard(
+                    item, viewMode,
+                    { TelegramAuthManager.downloadFile(context, item.id, item.name, onProgress = {}, onResult = { _, _ -> }) },
+                    { TelegramAuthManager.deleteDownloadedFile(context, item.id, item.name, item.type) },
+                    { openDownloadedCloudFile(context, item.name, item.type) },
+                    selected = item.id in selectedFileIds,
+                    selectionMode = selectionMode,
+                    onToggleSelection = { toggleFileSelection(item.id) },
+                    onLongPress = { enterOrExitSelection(item.id) },
+                    photoItems = photoFiles,
+                    showDetailsRequest = detailsRequestFileId == item.id,
+                    onDetailsRequestHandled = { detailsRequestFileId = null },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            repeat(gridColumns - rowItems.size) { Spacer(Modifier.weight(1f)) }
+        }
+    }
     Box(Modifier.fillMaxSize()) {
     LazyColumn(
         state = filesListState,
@@ -1933,36 +1961,6 @@ private fun FilesBrowserScreen(
                     TextButton(onClick = { showViewMenu = true }) { Text("View: $viewMode", color = CloudGreen, fontSize = 12.sp) }
                     DropdownMenu(expanded = showViewMenu, onDismissRequest = { showViewMenu = false }) {
                         viewModes.forEach { mode -> DropdownMenuItem(text = { Text(mode) }, onClick = { viewMode = mode; showViewMenu = false }) }
-                    }
-                }
-                if (selectionMode && selectedFileIds.isNotEmpty()) {
-                    Text("${selectedFileIds.size} file(s) selected", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                    Spacer(Modifier.height(6.dp))
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        if (selectedFileIds.size == 1) {
-                            TextButton(onClick = { detailsRequestFileId = selectedFileIds.first() }) { Text("Details", color = CloudGreen) }
-                        }
-                        Button(
-                            onClick = {
-                                val itemsToDownload = files.filter { it.id in selectedFileIds }
-                                itemsToDownload.forEach { item ->
-                                    TelegramAuthManager.downloadFile(context, item.id, item.name, onProgress = {}, onResult = { _, _ -> })
-                                }
-                                selectedFileIds = emptySet()
-                                selectionMode = false
-                                android.widget.Toast.makeText(context, "Queued ${itemsToDownload.size} file(s) for download.", android.widget.Toast.LENGTH_SHORT).show()
-                            },
-                            modifier = Modifier.weight(1f),
-                            colors = ButtonDefaults.buttonColors(containerColor = CloudGreen),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp)
-                        ) { Text("Download (${selectedFileIds.size})", fontSize = 12.sp, maxLines = 1, softWrap = false) }
-                        Button(
-                            onClick = { showBulkDeleteConfirmation = true },
-                            modifier = Modifier.weight(1f),
-                            enabled = !bulkDeleteInProgress,
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp)
-                        ) { Text(if (bulkDeleteInProgress) "Deleting…" else "Delete (${selectedFileIds.size})", fontSize = 12.sp, maxLines = 1, softWrap = false) }
                     }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -2027,6 +2025,27 @@ private fun FilesBrowserScreen(
                         }
                     }
                 }
+            } else if (timelineSections.isNotEmpty()) {
+                timelineSections.forEach { section ->
+                    stickyHeader(key = "hdr_${section.label}") {
+                        val ids = section.items.map { it.id }
+                        val allSelected = selectedFileIds.containsAll(ids)
+                        Row(
+                            modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(section.label, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                            Text("  ${ids.size}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                            TextButton(onClick = {
+                                selectedFileIds = if (allSelected) selectedFileIds - ids.toSet() else selectedFileIds + ids
+                                selectionMode = selectedFileIds.isNotEmpty()
+                            }) { Text(if (allSelected) "Deselect" else "Select", color = CloudGreen, fontSize = 12.sp) }
+                        }
+                    }
+                    items(section.items.chunked(gridColumns), key = { rowItems -> "ph_${rowItems.first().id}" }) { rowItems ->
+                        cardRow(rowItems)
+                    }
+                }
             } else if (viewMode == "Grid" || viewMode == "Medium Icons") {
                 items(visibleFileRows, key = { rowItems -> rowItems.first().id }) { rowItems ->
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -2070,6 +2089,55 @@ private fun FilesBrowserScreen(
         }
     }
     FastScrollBar(filesListState, Modifier.align(Alignment.CenterEnd).padding(end = 2.dp))
+    if (selectionMode) {
+        androidx.compose.material3.Surface(
+            modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth(),
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            shadowElevation = 8.dp
+        ) {
+            Column(Modifier.padding(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()).padding(horizontal = 8.dp, vertical = 6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    IconButton(onClick = { selectionMode = false; selectedFileIds = emptySet(); detailsRequestFileId = null }) {
+                        Icon(Icons.Default.Close, contentDescription = "Cancel selection", tint = MaterialTheme.colorScheme.onSurface)
+                    }
+                    Text("${selectedFileIds.size} selected", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                    val visibleIds = visibleFiles.map { it.id }
+                    val allSel = visibleIds.isNotEmpty() && selectedFileIds.containsAll(visibleIds)
+                    TextButton(onClick = {
+                        selectedFileIds = if (allSel) selectedFileIds - visibleIds.toSet() else selectedFileIds + visibleIds
+                        if (selectedFileIds.isEmpty()) selectionMode = false
+                    }) { Text(if (allSel) "None" else "All", color = CloudGreen, fontSize = 13.sp) }
+                    if (selectedFileIds.size == 1) {
+                        TextButton(onClick = { detailsRequestFileId = selectedFileIds.first() }) { Text("Info", color = CloudGreen, fontSize = 13.sp) }
+                    }
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(
+                        onClick = {
+                            val itemsToDownload = files.filter { it.id in selectedFileIds }
+                            itemsToDownload.forEach { item ->
+                                TelegramAuthManager.downloadFile(context, item.id, item.name, onProgress = {}, onResult = { _, _ -> })
+                            }
+                            selectedFileIds = emptySet()
+                            selectionMode = false
+                            android.widget.Toast.makeText(context, "Queued ${itemsToDownload.size} file(s) for download.", android.widget.Toast.LENGTH_SHORT).show()
+                        },
+                        enabled = selectedFileIds.isNotEmpty(),
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(containerColor = CloudGreen),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
+                    ) { Text("Download (${selectedFileIds.size})", fontSize = 13.sp, maxLines = 1, softWrap = false) }
+                    Button(
+                        onClick = { showBulkDeleteConfirmation = true },
+                        enabled = !bulkDeleteInProgress && selectedFileIds.isNotEmpty(),
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
+                    ) { Text(if (bulkDeleteInProgress) "Deleting…" else "Delete (${selectedFileIds.size})", fontSize = 13.sp, maxLines = 1, softWrap = false) }
+                }
+            }
+        }
+    }
     }
         if (showBulkDeleteConfirmation) {
             val selectedItems = files.filter { it.id in selectedFileIds }
@@ -3580,4 +3648,35 @@ private suspend fun loadViewerBitmap(path: String): androidx.compose.ui.graphics
             BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = 4 })?.asImageBitmap()
         }.getOrNull()?.also { synchronized(viewerBitmapCache) { viewerBitmapCache.put(path, it) } }
     }
+}
+
+
+private data class PhotoSection(val label: String, val items: List<CloudFileItem>)
+
+private fun photoTimelineSections(files: List<CloudFileItem>): List<PhotoSection> {
+    val cal = java.util.Calendar.getInstance()
+    fun dayStart(c: java.util.Calendar): Long {
+        c.set(java.util.Calendar.HOUR_OF_DAY, 0); c.set(java.util.Calendar.MINUTE, 0)
+        c.set(java.util.Calendar.SECOND, 0); c.set(java.util.Calendar.MILLISECOND, 0)
+        return c.timeInMillis
+    }
+    val today = dayStart(java.util.Calendar.getInstance())
+    val dayMs = 24L * 60 * 60 * 1000
+    val dayFmt = java.text.SimpleDateFormat("EEE, d MMM", Locale.getDefault())
+    val monthFmt = java.text.SimpleDateFormat("MMMM yyyy", Locale.getDefault())
+    val result = LinkedHashMap<String, MutableList<CloudFileItem>>()
+    files.forEach { item ->
+        val millis = item.dateSeconds * 1000L
+        cal.timeInMillis = millis
+        val start = dayStart(cal)
+        val label = when {
+            millis <= 0L -> "Unknown date"
+            start >= today -> "Today"
+            start >= today - dayMs -> "Yesterday"
+            start >= today - 6 * dayMs -> dayFmt.format(java.util.Date(millis))
+            else -> monthFmt.format(java.util.Date(millis))
+        }
+        result.getOrPut(label) { mutableListOf() }.add(item)
+    }
+    return result.map { PhotoSection(it.key, it.value) }
 }
