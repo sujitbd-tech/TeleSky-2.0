@@ -11,3 +11,9 @@
 - Photo/Video/Audio without a name get a unique name with extension.
 - Share-intent files are not re-offered after rotation; updater card padding.
 - Workflows: version and signing key are read dynamically.
+
+## v2.2.18
+- Video fullscreen: MainActivity handles orientation changes itself (configChanges) so the video dialog is not destroyed on rotate.
+- Photo viewer: LRU bitmap cache + neighbour prefetch/pre-decode.
+- Home Refresh = full resync; pull-to-refresh removed on Home.
+- TeleSkyUpdater rewritten: auto-check popup on launch, live % download, Hide button, install via FileProvider.

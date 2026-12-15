@@ -451,12 +451,12 @@ private fun TeleSkyHomeScreen(
     }
     var homeRefreshing by remember { mutableStateOf(false) }
     val homeScrollState = rememberScrollState()
-    fun refreshEntireApp() {
+    fun refreshEntireApp(full: Boolean = false) {
         if (authState.stage != "ready") return
         homeRefreshing = true
         TelegramAuthManager.refreshAccountInfo()
         TelegramChannelManager.refresh()
-        selectedStorageChannel?.let { TelegramAuthManager.loadStorageFiles(it.chatId) }
+        selectedStorageChannel?.let { TelegramAuthManager.loadStorageFiles(it.chatId, forceFullReconcile = full) }
         Handler(Looper.getMainLooper()).postDelayed({ homeRefreshing = false }, 1800L)
     }
     val cloudFiles by TelegramAuthManager.cloudFiles.collectAsState()
@@ -869,7 +869,6 @@ private fun TeleSkyHomeScreen(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .nestedScroll(rememberPullToRefreshConnection(homeScrollState, homeRefreshing, ::refreshEntireApp))
                     .verticalScroll(homeScrollState)
                     .padding(start = 20.dp, end = 20.dp, bottom = 24.dp)
             ) {
@@ -1051,7 +1050,7 @@ private fun TeleSkyHomeScreen(
                         color = CloudGreen,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
-                        modifier = Modifier.clickable(enabled = !homeRefreshing) { refreshEntireApp() }
+                        modifier = Modifier.clickable(enabled = !homeRefreshing) { refreshEntireApp(full = true) }
                     )
                 }
 
@@ -1242,6 +1241,8 @@ private fun TeleSkyHomeScreen(
             }
         }
     }
+
+    TeleSkyUpdatePopup()
 
     if (showExitDialog) {
         AlertDialog(
@@ -2231,23 +2232,14 @@ private fun CloudFileCard(
         }
     }
     val viewerThumbnailBitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(initialValue = null, key1 = viewerThumbnailPath) {
-        value = viewerThumbnailPath?.let { path -> withContext(Dispatchers.IO) {
-            runCatching { BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = 4 })?.asImageBitmap() }.getOrNull()
-        } }
+        value = viewerThumbnailPath?.let { cachedViewerBitmap(it) }
+        value = viewerThumbnailPath?.let { loadViewerBitmap(it) }
     }
     val fullPreviewBitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(
         initialValue = null, key1 = viewerFullImagePath
     ) {
-        value = viewerFullImagePath?.let { path ->
-            withContext(Dispatchers.IO) {
-                runCatching {
-                    BitmapFactory.decodeFile(
-                        path,
-                        BitmapFactory.Options().apply { inSampleSize = 4 }
-                    )?.asImageBitmap()
-                }.getOrNull()
-            }
-        }
+        value = viewerFullImagePath?.let { cachedViewerBitmap(it) }
+        value = viewerFullImagePath?.let { loadViewerBitmap(it) }
     }
     var fullResolutionRequested by remember(item.id) { mutableStateOf(false) }
     val fullResolutionBitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(
@@ -2281,6 +2273,29 @@ private fun CloudFileCard(
     var showFileDetails by remember(item.id) { mutableStateOf(false) }
     LaunchedEffect(showDetailsRequest) { if (showDetailsRequest) { showFileDetails = true; onDetailsRequestHandled() } }
     var showImagePreview by remember(item.id) { mutableStateOf(false) }
+    // Prefetch the photos around the one being viewed so swiping is instant.
+    LaunchedEffect(showImagePreview, viewerItem.id) {
+        if (!showImagePreview) return@LaunchedEffect
+        val idx = photoItems.indexOfFirst { it.id == viewerItem.id }
+        if (idx < 0) return@LaunchedEffect
+        for (off in intArrayOf(2, -2, 1, -1)) {
+            photoItems.getOrNull(idx + off)?.let { n ->
+                n.previewFileId?.let { TelegramAuthManager.loadImagePreview(it, prioritize = true) }
+                TelegramAuthManager.loadImagePreview(n.id, prioritize = true)
+            }
+        }
+        viewerItem.previewFileId?.let { TelegramAuthManager.loadImagePreview(it, prioritize = true) }
+        TelegramAuthManager.loadImagePreview(viewerItem.id, prioritize = true)
+    }
+    LaunchedEffect(showImagePreview, viewerItem.id, previewPaths) {
+        if (!showImagePreview) return@LaunchedEffect
+        val idx = photoItems.indexOfFirst { it.id == viewerItem.id }
+        if (idx < 0) return@LaunchedEffect
+        for (off in intArrayOf(-1, 1, -2, 2)) {
+            val n = photoItems.getOrNull(idx + off) ?: continue
+            (previewPaths[n.id] ?: previewPaths[n.previewFileId])?.let { loadViewerBitmap(it) }
+        }
+    }
     var mediaPreviewUri by remember(item.id) { mutableStateOf<Uri?>(null) }
     var audioPreparing by remember(item.id) { mutableStateOf(false) }
     fun playAudioFromTelegram() {
@@ -3494,5 +3509,19 @@ private fun BottomNavItem(
             softWrap = false,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
         )
+    }
+}
+
+private val viewerBitmapCache = android.util.LruCache<String, androidx.compose.ui.graphics.ImageBitmap>(12)
+
+private fun cachedViewerBitmap(path: String): androidx.compose.ui.graphics.ImageBitmap? =
+    synchronized(viewerBitmapCache) { viewerBitmapCache.get(path) }
+
+private suspend fun loadViewerBitmap(path: String): androidx.compose.ui.graphics.ImageBitmap? {
+    cachedViewerBitmap(path)?.let { return it }
+    return withContext(Dispatchers.IO) {
+        runCatching {
+            BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = 4 })?.asImageBitmap()
+        }.getOrNull()?.also { synchronized(viewerBitmapCache) { viewerBitmapCache.put(path, it) } }
     }
 }

@@ -109,10 +109,10 @@ jobs:
             "apkUrl": "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/TeleSky.apk",
             "sha256": "$SHA256",
             "changelog": [
-              "Fixes sign-out and account switching getting stuck on connecting.",
-              "Library now syncs automatically when the app opens and channels load reliably.",
-              "Fixes the in-app update install permission and transfers stuck on Waiting for Internet.",
-              "Big downloads no longer freeze the app and failed uploads are now reported."
+              "Video full screen now works and the video stays visible.",
+              "Photos open faster and swiping between photos is smoother.",
+              "Home Refresh now fully re-syncs the whole channel; pull-down refresh is off.",
+              "New update popup with live download percentage and a Hide option."
             ]
           }
           EOF
