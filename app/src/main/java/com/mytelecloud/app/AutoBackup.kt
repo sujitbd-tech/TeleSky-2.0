@@ -1,0 +1,470 @@
+package com.mytelecloud.app
+
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.Context
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.Build
+import android.provider.MediaStore
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.app.NotificationCompat
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.ForegroundInfo
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import java.io.File
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import kotlinx.coroutines.withContext
+
+/** Settings and scheduling for the automatic Camera backup. */
+internal object AutoBackup {
+    private const val PREFS = "my_tele_cloud_auto_backup"
+    private const val PERIODIC = "telesky_auto_backup_periodic"
+    private const val ONCE = "telesky_auto_backup_once"
+    const val CHANNEL_ID = "telesky_backup"
+    const val NOTIFICATION_ID = 4102
+
+    fun prefs(context: Context) = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    fun enabled(context: Context) = prefs(context).getBoolean("enabled", false)
+    fun chatId(context: Context) = prefs(context).getLong("chat_id", 0L)
+    fun chatTitle(context: Context) = prefs(context).getString("chat_title", "") ?: ""
+    fun includeVideos(context: Context) = prefs(context).getBoolean("include_videos", true)
+    fun useMobileData(context: Context) = prefs(context).getBoolean("mobile_data", false)
+    fun skipRoaming(context: Context) = prefs(context).getBoolean("skip_roaming", true)
+    fun skipVideosOnData(context: Context) = prefs(context).getBoolean("skip_videos_on_data", true)
+    fun onlyCharging(context: Context) = prefs(context).getBoolean("only_charging", false)
+    fun status(context: Context) = prefs(context).getString("status", "") ?: ""
+    fun setStatus(context: Context, text: String) = prefs(context).edit().putString("status", text).apply()
+
+    fun hasPermission(context: Context): Boolean {
+        val needed = if (Build.VERSION.SDK_INT >= 33)
+            listOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)
+        else listOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+        return needed.all { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
+    }
+
+    fun requiredPermissions(): Array<String> =
+        if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)
+        else arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+
+    fun constraints(context: Context): Constraints {
+        val network = when {
+            !useMobileData(context) -> NetworkType.UNMETERED
+            skipRoaming(context) -> NetworkType.NOT_ROAMING
+            else -> NetworkType.CONNECTED
+        }
+        return Constraints.Builder()
+            .setRequiredNetworkType(network)
+            .setRequiresCharging(onlyCharging(context))
+            .build()
+    }
+
+    /** (Re)creates the background schedule from the saved settings. */
+    fun schedule(context: Context, runNow: Boolean = false) {
+        val app = context.applicationContext
+        val manager = WorkManager.getInstance(app)
+        if (!enabled(app)) {
+            manager.cancelUniqueWork(PERIODIC)
+            manager.cancelUniqueWork(ONCE)
+            return
+        }
+        val constraints = constraints(app)
+        manager.enqueueUniquePeriodicWork(
+            PERIODIC, ExistingPeriodicWorkPolicy.UPDATE,
+            PeriodicWorkRequestBuilder<AutoBackupWorker>(15, TimeUnit.MINUTES).setConstraints(constraints).build()
+        )
+        manager.enqueueUniqueWork(
+            ONCE, if (runNow) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,
+            OneTimeWorkRequestBuilder<AutoBackupWorker>().setConstraints(constraints).build()
+        )
+    }
+
+    fun setEnabled(context: Context, value: Boolean) {
+        prefs(context).edit().putBoolean("enabled", value).apply()
+        schedule(context)
+    }
+
+    fun put(context: Context, key: String, value: Boolean) {
+        prefs(context).edit().putBoolean(key, value).apply()
+        schedule(context)
+    }
+
+    fun setChannel(context: Context, channel: TelegramChannel) {
+        prefs(context).edit().putLong("chat_id", channel.chatId).putString("chat_title", channel.title).apply()
+    }
+
+    private fun maxId(context: Context, uri: android.net.Uri): Long {
+        context.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns._ID), null, null, "${MediaStore.MediaColumns._ID} DESC")?.use {
+            if (it.moveToFirst()) return it.getLong(0)
+        }
+        return 0L
+    }
+
+    /** Remembers where the backup starts: from the very first photo, or only from now on. */
+    suspend fun setStart(context: Context, includeExisting: Boolean) = withContext(Dispatchers.IO) {
+        val edit = prefs(context).edit()
+        if (includeExisting) {
+            edit.putLong("last_image_id", 0L).putLong("last_video_id", 0L)
+        } else {
+            edit.putLong("last_image_id", maxId(context, MediaStore.Images.Media.EXTERNAL_CONTENT_URI))
+                .putLong("last_video_id", maxId(context, MediaStore.Video.Media.EXTERNAL_CONTENT_URI))
+        }
+        edit.apply()
+    }
+
+    data class MediaFile(val id: Long, val path: String, val name: String, val size: Long)
+
+    fun queryNew(context: Context, video: Boolean, limit: Int = 200): List<MediaFile> {
+        val uri = if (video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        val key = if (video) "last_video_id" else "last_image_id"
+        val last = prefs(context).getLong(key, 0L)
+        val result = ArrayList<MediaFile>()
+        context.contentResolver.query(
+            uri,
+            arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DATA, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.SIZE),
+            "${MediaStore.MediaColumns._ID} > ? AND ${MediaStore.MediaColumns.DATA} LIKE ?",
+            arrayOf(last.toString(), "%/DCIM/%"),
+            "${MediaStore.MediaColumns._ID} ASC"
+        )?.use { cursor ->
+            while (cursor.moveToNext() && result.size < limit) {
+                val path = cursor.getString(1) ?: continue
+                val name = cursor.getString(2) ?: File(path).name
+                result += MediaFile(cursor.getLong(0), path, name, cursor.getLong(3))
+            }
+        }
+        return result
+    }
+
+    fun advance(context: Context, video: Boolean, id: Long) {
+        prefs(context).edit().putLong(if (video) "last_video_id" else "last_image_id", id).apply()
+    }
+
+    fun pendingCount(context: Context): Int = runCatching {
+        queryNew(context, false, 5000).size + (if (includeVideos(context)) queryNew(context, true, 5000).size else 0)
+    }.getOrDefault(0)
+
+    fun onWifi(context: Context): Boolean {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork ?: return false) ?: return false
+        return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+    }
+}
+
+internal class AutoBackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    private val app = context.applicationContext
+
+    private fun notification(text: String) = run {
+        val manager = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= 26) {
+            manager.createNotificationChannel(NotificationChannel(AutoBackup.CHANNEL_ID, "Auto Backup", NotificationManager.IMPORTANCE_LOW))
+        }
+        NotificationCompat.Builder(app, AutoBackup.CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_sys_upload)
+            .setContentTitle("TeleSky Auto Backup")
+            .setContentText(text)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .build()
+    }
+
+    private suspend fun show(text: String) {
+        AutoBackup.setStatus(app, text)
+        try {
+            val n = notification(text)
+            setForeground(
+                if (Build.VERSION.SDK_INT >= 29)
+                    ForegroundInfo(AutoBackup.NOTIFICATION_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+                else ForegroundInfo(AutoBackup.NOTIFICATION_ID, n)
+            )
+        } catch (_: Exception) {
+            // Background start limits: keep working without the notification.
+        }
+    }
+
+    private suspend fun awaitUpload(path: String): Boolean {
+        var lastProgress = -1
+        var lastChange = System.currentTimeMillis()
+        while (true) {
+            val transfer = TelegramAuthManager.uploadTransfers.value.lastOrNull { it.filePath == path }
+            if (transfer != null) {
+                if (transfer.status == "Completed") return true
+                if (transfer.status.startsWith("Failed")) return false
+                if (transfer.progress != lastProgress) { lastProgress = transfer.progress; lastChange = System.currentTimeMillis() }
+            }
+            if (System.currentTimeMillis() - lastChange > 10 * 60_000L) return false
+            delay(1000)
+        }
+    }
+
+    override suspend fun doWork(): Result {
+        if (!AutoBackup.enabled(app)) return Result.success()
+        if (!AutoBackup.hasPermission(app)) {
+            AutoBackup.setStatus(app, "Photo permission needed — open Settings → Auto Backup")
+            return Result.success()
+        }
+        val chatId = AutoBackup.chatId(app)
+        if (chatId == 0L) {
+            AutoBackup.setStatus(app, "Choose a backup channel")
+            return Result.success()
+        }
+        val wifi = AutoBackup.onWifi(app)
+        if (!wifi && !AutoBackup.useMobileData(app)) {
+            AutoBackup.setStatus(app, "Waiting for Wi-Fi")
+            return Result.retry()
+        }
+        withContext(Dispatchers.Main) { TelegramAuthManager.initialize(app) }
+        var waited = 0
+        while (TelegramAuthManager.state.value.stage != "ready") {
+            if (waited >= 90) { AutoBackup.setStatus(app, "Waiting for Telegram connection"); return Result.retry() }
+            delay(1000); waited++
+        }
+        TelegramAuthManager.prepareChat(chatId)
+        delay(1500)
+
+        var uploaded = 0
+        val deadline = System.currentTimeMillis() + 9 * 60_000L
+        for (video in listOf(false, true)) {
+            if (video && !AutoBackup.includeVideos(app)) continue
+            if (video && !wifi && AutoBackup.skipVideosOnData(app)) continue
+            val files = AutoBackup.queryNew(app, video)
+            for ((index, file) in files.withIndex()) {
+                if (System.currentTimeMillis() > deadline) return Result.retry()
+                val f = File(file.path)
+                if (file.name.startsWith(".") || !f.isFile || f.length() <= 0L) {
+                    AutoBackup.advance(app, video, file.id); continue
+                }
+                val via = if (AutoBackup.onWifi(app)) "Wi-Fi" else "mobile data"
+                show("Backing up ${index + 1}/${files.size} (${if (video) "video" else "photo"}) via $via")
+                TelegramAuthManager.sendDocument(chatId, f.absolutePath, file.name, {}, {})
+                val ok = try {
+                    awaitUpload(f.absolutePath)
+                } catch (e: CancellationException) {
+                    TelegramAuthManager.cancelUploadByPath(f.absolutePath, chatId)
+                    throw e
+                }
+                if (!ok) {
+                    TelegramAuthManager.cancelUploadByPath(f.absolutePath, chatId)
+                    AutoBackup.setStatus(app, "Upload paused — will retry")
+                    return Result.retry()
+                }
+                AutoBackup.advance(app, video, file.id)
+                uploaded++
+            }
+        }
+        val time = java.text.SimpleDateFormat("d MMM, h:mm a", java.util.Locale.getDefault()).format(java.util.Date())
+        AutoBackup.setStatus(app, if (uploaded > 0) "Backed up $uploaded file(s) • $time" else "Everything is backed up • $time")
+        return Result.success()
+    }
+}
+
+@Composable
+internal fun AutoBackupCard() {
+    val context = LocalContext.current
+    var enabled by remember { mutableStateOf(AutoBackup.enabled(context)) }
+    var includeVideos by remember { mutableStateOf(AutoBackup.includeVideos(context)) }
+    var mobileData by remember { mutableStateOf(AutoBackup.useMobileData(context)) }
+    var skipRoaming by remember { mutableStateOf(AutoBackup.skipRoaming(context)) }
+    var skipVideosOnData by remember { mutableStateOf(AutoBackup.skipVideosOnData(context)) }
+    var onlyCharging by remember { mutableStateOf(AutoBackup.onlyCharging(context)) }
+    var channelTitle by remember { mutableStateOf(AutoBackup.chatTitle(context)) }
+    var status by remember { mutableStateOf(AutoBackup.status(context)) }
+    var pending by remember { mutableStateOf(0) }
+    var showStartDialog by remember { mutableStateOf(false) }
+    var showDataWarning by remember { mutableStateOf(false) }
+    var showChannelPicker by remember { mutableStateOf(false) }
+    val channels by TelegramChannelManager.channels.collectAsState()
+    val selected by TelegramChannelManager.selectedChannel.collectAsState()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+
+    LaunchedEffect(enabled) {
+        while (true) {
+            status = AutoBackup.status(context)
+            pending = if (enabled && AutoBackup.hasPermission(context))
+                withContext(Dispatchers.IO) { AutoBackup.pendingCount(context) } else 0
+            delay(4000)
+        }
+    }
+
+    fun ensureChannel(): Boolean {
+        if (AutoBackup.chatId(context) == 0L) {
+            val channel = selected ?: return false
+            AutoBackup.setChannel(context, channel)
+            channelTitle = channel.title
+        }
+        return true
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
+        if (granted.values.all { it }) showStartDialog = true
+        else android.widget.Toast.makeText(context, "Photo permission is needed for Auto Backup.", android.widget.Toast.LENGTH_LONG).show()
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(Modifier.padding(18.dp)) {
+            Text("AUTO BACKUP", color = CloudGreen, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+            Spacer(Modifier.height(6.dp))
+            Text("Automatically upload new Camera photos and videos to your Telegram channel.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+            Spacer(Modifier.height(10.dp))
+            SettingRow("Back up Camera", if (enabled) "On" else "Off", enabled) { turnOn ->
+                if (!turnOn) { enabled = false; AutoBackup.setEnabled(context, false); status = "" }
+                else if (!ensureChannel()) {
+                    android.widget.Toast.makeText(context, "Choose a storage channel on the Home screen first.", android.widget.Toast.LENGTH_LONG).show()
+                } else if (!AutoBackup.hasPermission(context)) permissionLauncher.launch(AutoBackup.requiredPermissions())
+                else showStartDialog = true
+            }
+            if (enabled) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Backup channel", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+                        Text(channelTitle.ifBlank { "Not chosen" }, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                    }
+                    TextButton(onClick = { showChannelPicker = true }) { Text("Change", color = CloudGreen) }
+                }
+                SettingRow("Include videos", "Videos can be large.", includeVideos) { includeVideos = it; AutoBackup.put(context, "include_videos", it) }
+                SettingRow("Use mobile data too", if (mobileData) "Data may be used. A notification will show it." else "Wi-Fi only.", mobileData) { on ->
+                    if (on) showDataWarning = true else { mobileData = false; AutoBackup.put(context, "mobile_data", false) }
+                }
+                if (mobileData) {
+                    SettingRow("Pause when roaming", "Saves money abroad.", skipRoaming) { skipRoaming = it; AutoBackup.put(context, "skip_roaming", it) }
+                    SettingRow("Videos on Wi-Fi only", "On mobile data only photos go.", skipVideosOnData) { skipVideosOnData = it; AutoBackup.put(context, "skip_videos_on_data", it) }
+                }
+                SettingRow("Only while charging", "Saves battery.", onlyCharging) { onlyCharging = it; AutoBackup.put(context, "only_charging", it) }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    buildString {
+                        append(status.ifBlank { "Ready" })
+                        if (pending > 0) append("\n$pending file(s) waiting")
+                    },
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp
+                )
+                Spacer(Modifier.height(8.dp))
+                Button(
+                    onClick = {
+                        AutoBackup.schedule(context, runNow = true)
+                        status = "Starting…"
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = CloudGreen)
+                ) { Text("Back up now") }
+            }
+        }
+    }
+
+    if (showStartDialog) {
+        AlertDialog(
+            onDismissRequest = { showStartDialog = false },
+            title = { Text("Start Auto Backup") },
+            text = { Text("Upload the photos and videos already on this phone too, or only new ones from now on?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showStartDialog = false
+                    scope.launch { AutoBackup.setStart(context, true); AutoBackup.setEnabled(context, true); AutoBackup.schedule(context, runNow = true); enabled = true }
+                }) { Text("Existing + new") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showStartDialog = false
+                    scope.launch { AutoBackup.setStart(context, false); AutoBackup.setEnabled(context, true); AutoBackup.schedule(context, runNow = true); enabled = true }
+                }) { Text("Only new") }
+            }
+        )
+    }
+    if (showDataWarning) {
+        AlertDialog(
+            onDismissRequest = { showDataWarning = false },
+            title = { Text("Use mobile data?") },
+            text = { Text("Backing up over mobile data will use your internet pack. TeleSky will show a notification whenever a backup is running on mobile data.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showDataWarning = false
+                    mobileData = true
+                    AutoBackup.put(context, "mobile_data", true)
+                }) { Text("OK, allow") }
+            },
+            dismissButton = { TextButton(onClick = { showDataWarning = false }) { Text("Cancel") } }
+        )
+    }
+    if (showChannelPicker) {
+        AlertDialog(
+            onDismissRequest = { showChannelPicker = false },
+            title = { Text("Backup channel") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    if (channels.isEmpty()) Text("No channels loaded yet. Open Home and tap Refresh.")
+                    channels.forEach { channel ->
+                        TextButton(onClick = {
+                            AutoBackup.setChannel(context, channel)
+                            channelTitle = channel.title
+                            showChannelPicker = false
+                        }, modifier = Modifier.fillMaxWidth()) {
+                            Text(channel.title, maxLines = 1, modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showChannelPicker = false }) { Text("Close") } }
+        )
+    }
+}
+
+@Composable
+private fun SettingRow(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+            Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+        }
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}

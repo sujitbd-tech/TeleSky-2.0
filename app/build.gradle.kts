@@ -12,8 +12,8 @@ android {
         applicationId = "com.mytelecloud.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 27
-        versionName = "2.2.23"
+        versionCode = 28
+        versionName = "2.2.24"
 
         // The current official TDLib artifact is built for 64-bit ARM only.
         ndk {
@@ -73,6 +73,7 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:1.8.0")
     implementation("androidx.media3:media3-ui:1.8.0")
     implementation("androidx.media3:media3-session:1.8.0")
+    implementation("androidx.work:work-runtime-ktx:2.10.0")
 
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")

@@ -1498,6 +1498,8 @@ private fun SecuritySettingsScreen(context: Context, activity: MainActivity, app
         Spacer(Modifier.height(14.dp))
         TeleSkyUpdaterCard()
         Spacer(Modifier.height(14.dp))
+        AutoBackupCard()
+        Spacer(Modifier.height(14.dp))
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(20.dp),

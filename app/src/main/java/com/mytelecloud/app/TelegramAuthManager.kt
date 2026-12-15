@@ -921,6 +921,23 @@ object TelegramAuthManager {
         }
     }
 
+    /** Makes sure TDLib knows the chat before a background upload sends to it. */
+    fun prepareChat(chatId: Long) {
+        client?.send(TdApi.GetChat(chatId)) { }
+    }
+
+    /** Stops a pending upload (used when Auto Backup loses its allowed network). */
+    fun cancelUploadByPath(filePath: String, chatId: Long) {
+        val messageId = uploadMessageIdsByPath.remove(filePath)
+        val item = mutableUploadTransfers.value.lastOrNull { it.filePath == filePath }
+        if (messageId != null && chatId > 0L) {
+            client?.send(TdApi.DeleteMessages(chatId, longArrayOf(messageId), true)) { }
+        }
+        if (item != null && item.status != "Completed") {
+            updateUploadTransfer(filePath, item.fileName, item.progress, "Interrupted — retry available", item.chatId)
+        }
+    }
+
     private fun refreshLibraryAfterUploads(chatId: Long) {
         if (chatId <= 0L || TelegramChannelManager.selectedChannel.value?.chatId != chatId) return
         val stillUploading = mutableUploadTransfers.value.any { transfer ->
