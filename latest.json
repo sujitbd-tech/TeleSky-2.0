@@ -1,9 +1,10 @@
 {
-  "versionCode": 25,
-  "versionName": "2.2.21",
+  "versionCode": 26,
+  "versionName": "2.2.22",
   "apkUrl": "https://github.com/sujitbd-tech/TeleSky-2.0/releases/latest/download/TeleSky.apk",
-  "sha256": "0fa958af9351570181fd19fef199f9482547b73c1cd5bb7fcc204b90d15e2e1f",
+  "sha256": "55ab538ea7eb9bd36ae1ca2a80996a70ea699b66e7fd5840fd1088c2b459ddf4",
   "changelog": [
-    "Bigger TeleSky title on the home screen."
+    "Selecting files now pins a Download / Delete bar at the top while you scroll.",
+    "Photos now show a date timeline (Today, Yesterday, months) with per-day Select."
   ]
 }
