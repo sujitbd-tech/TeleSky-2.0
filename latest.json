@@ -1,12 +1,12 @@
 {
-  "versionCode": 21,
-  "versionName": "2.2.17",
+  "versionCode": 22,
+  "versionName": "2.2.18",
   "apkUrl": "https://github.com/sujitbd-tech/TeleSky-2.0/releases/latest/download/TeleSky.apk",
-  "sha256": "1e287cb38e9b535829e827d90d1e04592f8c56659014c913fee547acb82451c5",
+  "sha256": "7bc7b7c401adc73931b56d4b4dd7f71a7c85ca3f94b40eb20b896f458bb0ef51",
   "changelog": [
-    "Fixes sign-out and account switching getting stuck on connecting.",
-    "Library now syncs automatically when the app opens and channels load reliably.",
-    "Fixes the in-app update install permission and transfers stuck on Waiting for Internet.",
-    "Big downloads no longer freeze the app and failed uploads are now reported."
+    "Video full screen now works and the video stays visible.",
+    "Photos open faster and swiping between photos is smoother.",
+    "Home Refresh now fully re-syncs the whole channel; pull-down refresh is off.",
+    "New update popup with live download percentage and a Hide option."
   ]
 }
