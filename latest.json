@@ -1,11 +1,10 @@
 {
-  "versionCode": 27,
-  "versionName": "2.2.23",
+  "versionCode": 28,
+  "versionName": "2.2.24",
   "apkUrl": "https://github.com/sujitbd-tech/TeleSky-2.0/releases/latest/download/TeleSky.apk",
-  "sha256": "fe740b1eb0b844285d3d281202de0211a915d5d6b30894af29316c463d8c2e42",
+  "sha256": "8236b3c184ca84c7b284f278b11b0d6715df23f8bc94a8894f6affd4172c7f7e",
   "changelog": [
-    "Video player resumes from where you stopped.",
-    "Double-tap the left or right side of a video to skip 10 seconds.",
-    "Video speed button (0.5x, 1x, 1.5x, 2x) and exact 10 second skip buttons."
+    "New Auto Backup in Settings: Camera photos and videos upload to your Telegram channel automatically.",
+    "Wi-Fi only by default; mobile data is optional and shows a notification while it is used."
   ]
 }
