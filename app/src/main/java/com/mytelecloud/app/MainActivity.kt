@@ -1795,7 +1795,6 @@ private fun rememberLazyPullToRefreshConnection(
 }
 
 @OptIn(ExperimentalFoundationApi::class)
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun FilesBrowserScreen(
     storageChannel: TelegramChannel?,
