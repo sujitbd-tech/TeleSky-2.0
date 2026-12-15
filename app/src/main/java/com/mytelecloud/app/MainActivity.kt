@@ -839,9 +839,9 @@ private fun TeleSkyHomeScreen(
                 Column(
                     modifier = Modifier.weight(1f).padding(start = 14.dp)
                 ) {
-                    Text("TELESKY", color = CloudGreen, fontSize = 14.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
-                    Spacer(Modifier.height(5.dp))
-                    Text("Personal cloud drive", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    Text("TELESKY", color = CloudGreen, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp)
+                    Spacer(Modifier.height(2.dp))
+                    Text("Personal cloud drive", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                 }
                 Box(
                     modifier = Modifier.size(44.dp).clip(CircleShape)
