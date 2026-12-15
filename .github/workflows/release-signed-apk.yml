@@ -109,10 +109,8 @@ jobs:
             "apkUrl": "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/TeleSky.apk",
             "sha256": "$SHA256",
             "changelog": [
-              "Video full screen now works and the video stays visible.",
-              "Photos open faster and swiping between photos is smoother.",
-              "Home Refresh now fully re-syncs the whole channel; pull-down refresh is off.",
-              "New update popup with live download percentage and a Hide option."
+              "Video full screen now fills the whole phone screen with overlay controls.",
+              "Fixes swiping left or right in the photo viewer to change photos."
             ]
           }
           EOF

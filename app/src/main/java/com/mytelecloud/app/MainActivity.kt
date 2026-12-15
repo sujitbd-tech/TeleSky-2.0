@@ -42,6 +42,8 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.ui.window.Dialog
@@ -2500,32 +2502,38 @@ private fun CloudFileCard(
                                     }
                                 )
                             }
-                            .pointerInput(viewerItem.id, imageScale, photoItems) {
-                                var horizontalDrag = 0f
-                                detectHorizontalDragGestures(
-                                    onHorizontalDrag = { change, dragAmount ->
-                                        horizontalDrag += dragAmount
-                                    },
-                                    onDragEnd = {
-                                        // Require a deliberate swipe across a meaningful part
-                                        // of the viewer so small movements do not skip photos.
-                                        val swipeThreshold = size.width * 0.18f
-                                        if (imageScale <= 1.05f && abs(horizontalDrag) >= swipeThreshold) {
-                                            val currentIndex = photoItems.indexOfFirst { it.id == viewerItem.id }
-                                            val targetIndex = if (horizontalDrag < 0f) currentIndex + 1 else currentIndex - 1
-                                            if (currentIndex >= 0 && targetIndex in photoItems.indices) {
-                                                viewerItem = photoItems[targetIndex]
-                                                imageScale = 1f
-                                                imageOffset = Offset.Zero
-                                                fullResolutionRequested = false
-                                                viewerItem.previewFileId?.let { TelegramAuthManager.loadImagePreview(it, prioritize = true) }
-                                                TelegramAuthManager.loadImagePreview(viewerItem.id, prioritize = true)
-                                            }
+                            .pointerInput(viewerItem.id, photoItems) {
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                                    var multiTouch = false
+                                    var totalX = 0f
+                                    var totalY = 0f
+                                    var last = down.position
+                                    while (true) {
+                                        val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                                        if (ev.changes.size > 1) multiTouch = true
+                                        val ch = ev.changes.firstOrNull() ?: break
+                                        totalX += ch.position.x - last.x
+                                        totalY += ch.position.y - last.y
+                                        last = ch.position
+                                        if (ev.changes.none { it.pressed }) break
+                                    }
+                                    val swipeThreshold = size.width * 0.15f
+                                    if (!multiTouch && imageScale <= 1.05f &&
+                                        abs(totalX) >= swipeThreshold && abs(totalX) > abs(totalY) * 1.2f
+                                    ) {
+                                        val currentIndex = photoItems.indexOfFirst { it.id == viewerItem.id }
+                                        val targetIndex = if (totalX < 0f) currentIndex + 1 else currentIndex - 1
+                                        if (currentIndex >= 0 && targetIndex in photoItems.indices) {
+                                            viewerItem = photoItems[targetIndex]
+                                            imageScale = 1f
+                                            imageOffset = Offset.Zero
+                                            fullResolutionRequested = false
+                                            viewerItem.previewFileId?.let { TelegramAuthManager.loadImagePreview(it, prioritize = true) }
+                                            TelegramAuthManager.loadImagePreview(viewerItem.id, prioritize = true)
                                         }
-                                        horizontalDrag = 0f
-                                    },
-                                    onDragCancel = { horizontalDrag = 0f }
-                                )
+                                    }
+                                }
                             }
                             .transformable(transformState)
                             .graphicsLayer {
@@ -2707,10 +2715,65 @@ private fun CloudFileCard(
                 if (previousSystemUiVisibility != null) decorView?.systemUiVisibility = previousSystemUiVisibility
             }
         }
+        val videoControlsContent: @Composable () -> Unit = {
+                if (mediaController != null && showPlaybackControls) {
+                    val controller = mediaController!!
+                    Spacer(Modifier.height(8.dp))
+                    Slider(
+                        value = if (playbackDuration > 0L) playbackPosition.coerceIn(0L, playbackDuration).toFloat() else 0f,
+                        onValueChange = { value -> controller.seekTo(value.toLong()); revealPlaybackControls() },
+                        enabled = playbackDuration > 0L,
+                        valueRange = 0f..(playbackDuration.coerceAtLeast(1L).toFloat())
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(formatMediaTime(playbackPosition), color = Color.White, fontSize = 11.sp)
+                        Text(formatMediaTime(playbackDuration), color = Color.White, fontSize = 11.sp)
+                    }
+                }
+                if (item.type == "Videos" && mediaController != null) {
+                    val controller = mediaController!!
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(onClick = { controller.seekBack() }) { Text("−10s", color = Color.White, fontSize = 12.sp) }
+                        TextButton(onClick = { if (controller.isPlaying) controller.pause() else controller.play() }) {
+                            Text(if (controller.isPlaying) "Pause" else "Play", color = Color.White, fontWeight = FontWeight.Bold)
+                        }
+                        TextButton(onClick = { controller.seekForward() }) { Text("+10s", color = Color.White, fontSize = 12.sp) }
+                    }
+                }
+        }
         Dialog(
             onDismissRequest = { closeMediaPlayer() },
             properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = !isVideoFullscreen)
         ) {
+            val dialogView = androidx.compose.ui.platform.LocalView.current
+            SideEffect {
+                val w = (dialogView.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+                if (w != null && item.type == "Videos") {
+                    androidx.core.view.WindowCompat.setDecorFitsSystemWindows(w, !isVideoFullscreen)
+                    val ctl = androidx.core.view.WindowInsetsControllerCompat(w, dialogView)
+                    if (isVideoFullscreen) {
+                        w.setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT)
+                        if (android.os.Build.VERSION.SDK_INT >= 28) {
+                            w.attributes = w.attributes.also {
+                                it.layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                            }
+                        }
+                        ctl.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                        ctl.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+                    } else {
+                        ctl.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+                    }
+                }
+            }
+            Box(modifier = if (item.type == "Videos" && isVideoFullscreen) Modifier.fillMaxSize().background(Color.Black) else Modifier.fillMaxWidth()) {
             Column(
                 modifier = if (item.type == "Videos" && isVideoFullscreen) Modifier.fillMaxSize().background(Color.Black) else Modifier.fillMaxWidth().background(Color.Black).padding(16.dp),
                 verticalArrangement = Arrangement.Center
@@ -2726,7 +2789,7 @@ private fun CloudFileCard(
                     }
                 }
                 if (mediaController != null) {
-                    Box(modifier = if (item.type == "Videos" && isVideoFullscreen) Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth().height(if (item.type == "Videos") 260.dp else 150.dp)) {
+                    Box(modifier = if (item.type == "Videos" && isVideoFullscreen) Modifier.fillMaxSize() else Modifier.fillMaxWidth().height(if (item.type == "Videos") 260.dp else 150.dp)) {
                         AndroidView(
                             factory = { viewContext -> PlayerView(viewContext).apply {
                                 this.player = mediaController
@@ -2773,38 +2836,7 @@ private fun CloudFileCard(
                 } else {
                     Text("Preparing player…", color = Color.White, modifier = Modifier.padding(20.dp))
                 }
-                if (mediaController != null && showPlaybackControls) {
-                    val controller = mediaController!!
-                    Spacer(Modifier.height(8.dp))
-                    Slider(
-                        value = if (playbackDuration > 0L) playbackPosition.coerceIn(0L, playbackDuration).toFloat() else 0f,
-                        onValueChange = { value -> controller.seekTo(value.toLong()); revealPlaybackControls() },
-                        enabled = playbackDuration > 0L,
-                        valueRange = 0f..(playbackDuration.coerceAtLeast(1L).toFloat())
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(formatMediaTime(playbackPosition), color = Color.White, fontSize = 11.sp)
-                        Text(formatMediaTime(playbackDuration), color = Color.White, fontSize = 11.sp)
-                    }
-                }
-                if (item.type == "Videos" && mediaController != null) {
-                    val controller = mediaController!!
-                    Spacer(Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        TextButton(onClick = { controller.seekBack() }) { Text("−10s", color = Color.White, fontSize = 12.sp) }
-                        TextButton(onClick = { if (controller.isPlaying) controller.pause() else controller.play() }) {
-                            Text(if (controller.isPlaying) "Pause" else "Play", color = Color.White, fontWeight = FontWeight.Bold)
-                        }
-                        TextButton(onClick = { controller.seekForward() }) { Text("+10s", color = Color.White, fontSize = 12.sp) }
-                    }
-                }
+                if (!(item.type == "Videos" && isVideoFullscreen)) videoControlsContent()
                 if (item.type == "Audio" && mediaController != null) {
                     val controller = mediaController!!
                     Spacer(Modifier.height(10.dp))
@@ -2879,6 +2911,13 @@ private fun CloudFileCard(
                     }
                     Text("Background playback enabled • Controls also available from notification and lock screen", color = Color.White.copy(alpha = 0.75f), fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
                 }
+            }
+            if (item.type == "Videos" && isVideoFullscreen && mediaController != null) {
+                Column(
+                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                        .background(Color(0x99000000)).padding(horizontal = 32.dp, vertical = 8.dp)
+                ) { videoControlsContent() }
+            }
             }
         }
     }
