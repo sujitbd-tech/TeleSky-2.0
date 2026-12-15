@@ -379,7 +379,7 @@ fun TeleSkyUpdaterCard() {
                     release.changelog.forEach { item ->
                         Text("• $item", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                     }
-                } else {
+                } else if (state.message.isBlank()) {
                     Text("You are using the latest version.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                 }
             }
