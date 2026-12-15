@@ -2,7 +2,7 @@
   "versionCode": 22,
   "versionName": "2.2.18",
   "apkUrl": "https://github.com/sujitbd-tech/TeleSky-2.0/releases/latest/download/TeleSky.apk",
-  "sha256": "7bc7b7c401adc73931b56d4b4dd7f71a7c85ca3f94b40eb20b896f458bb0ef51",
+  "sha256": "271b00eb63c76efd44251f9868a000ffb3bbab2550faf6be96db59cefdf2d854",
   "changelog": [
     "Video full screen now works and the video stays visible.",
     "Photos open faster and swiping between photos is smoother.",
