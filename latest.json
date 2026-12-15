@@ -1,10 +1,9 @@
 {
-  "versionCode": 24,
-  "versionName": "2.2.20",
+  "versionCode": 25,
+  "versionName": "2.2.21",
   "apkUrl": "https://github.com/sujitbd-tech/TeleSky-2.0/releases/latest/download/TeleSky.apk",
-  "sha256": "4149a0426cc8724b59341f5a36a30a85bb3c62819a4586e6199c42c9175f5208",
+  "sha256": "0fa958af9351570181fd19fef199f9482547b73c1cd5bb7fcc204b90d15e2e1f",
   "changelog": [
-    "Photo viewer now shows a live 1-100% loading percentage.",
-    "Videos start and stream faster."
+    "Bigger TeleSky title on the home screen."
   ]
 }
