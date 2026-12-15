@@ -55,17 +55,22 @@ jobs:
           gh release download tdlib-latest --repo "$GITHUB_REPOSITORY" --pattern tdlib.zip --dir tdlib-artifact
           test -s tdlib-artifact/tdlib.zip
 
-      - name: Download private signing key
+      - name: Load private signing key
         env:
           GH_TOKEN: ${{ github.token }}
+          KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
         run: |
           set -euo pipefail
-          # Use the signing key that "Generate TeleSky Release Signing Key" stored in this
-          # repository (the oldest one, so the app signature never changes by accident).
-          KEY_TAG="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName --jq '.[].tagName' | grep '^signing-key-' | tail -n 1 || true)"
-          test -n "$KEY_TAG" || { echo "::error::No signing-key release found. Run the 'Generate TeleSky Release Signing Key' workflow first."; exit 1; }
-          echo "Using signing key release: $KEY_TAG"
-          gh release download "$KEY_TAG" --repo "$GITHUB_REPOSITORY" --pattern telesky-release.jks --dir .
+          if [ -n "${KEYSTORE_B64:-}" ]; then
+            # Preferred: the key lives only in a private GitHub secret.
+            echo "$KEYSTORE_B64" | base64 -d > telesky-release.jks
+            echo "Using signing key from the private secret."
+          else
+            # Old fallback (public release). Remove once the secret is set.
+            KEY_TAG="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName --jq '.[].tagName' | grep '^signing-key-' | tail -n 1 || true)"
+            test -n "$KEY_TAG" || { echo "::error::No signing key found. Add the RELEASE_KEYSTORE_BASE64 secret."; exit 1; }
+            gh release download "$KEY_TAG" --repo "$GITHUB_REPOSITORY" --pattern telesky-release.jks --dir .
+          fi
           test -s telesky-release.jks
           chmod 600 telesky-release.jks
 
