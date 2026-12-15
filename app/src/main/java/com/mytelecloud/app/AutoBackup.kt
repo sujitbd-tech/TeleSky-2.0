@@ -38,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -64,6 +65,8 @@ import androidx.compose.foundation.verticalScroll
 import kotlinx.coroutines.withContext
 
 /** Settings and scheduling for the automatic Camera backup. */
+private val BackupBlue = Color(0xFF4388D8)
+
 internal object AutoBackup {
     private const val PREFS = "my_tele_cloud_auto_backup"
     private const val PERIODIC = "telesky_auto_backup_periodic"
@@ -353,7 +356,7 @@ internal fun AutoBackupCard() {
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
         Column(Modifier.padding(18.dp)) {
-            Text("AUTO BACKUP", color = CloudGreen, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+            Text("AUTO BACKUP", color = BackupBlue, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
             Spacer(Modifier.height(6.dp))
             Text("Automatically upload new Camera photos and videos to your Telegram channel.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
             Spacer(Modifier.height(10.dp))
@@ -370,7 +373,7 @@ internal fun AutoBackupCard() {
                         Text("Backup channel", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
                         Text(channelTitle.ifBlank { "Not chosen" }, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                     }
-                    TextButton(onClick = { showChannelPicker = true }) { Text("Change", color = CloudGreen) }
+                    TextButton(onClick = { showChannelPicker = true }) { Text("Change", color = BackupBlue) }
                 }
                 SettingRow("Include videos", "Videos can be large.", includeVideos) { includeVideos = it; AutoBackup.put(context, "include_videos", it) }
                 SettingRow("Use mobile data too", if (mobileData) "Data may be used. A notification will show it." else "Wi-Fi only.", mobileData) { on ->
@@ -395,7 +398,7 @@ internal fun AutoBackupCard() {
                         AutoBackup.schedule(context, runNow = true)
                         status = "Starting…"
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = CloudGreen)
+                    colors = ButtonDefaults.buttonColors(containerColor = BackupBlue)
                 ) { Text("Back up now") }
             }
         }
