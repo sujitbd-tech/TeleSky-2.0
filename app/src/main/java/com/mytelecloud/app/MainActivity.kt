@@ -2698,6 +2698,18 @@ private fun CloudFileCard(
         )
         var showPlaybackControls by remember(mediaUri) { mutableStateOf(true) }
         var playbackControlsRevision by remember(mediaUri) { mutableStateOf(0) }
+        val resumePrefs = remember { context.getSharedPreferences("my_tele_cloud_resume", Context.MODE_PRIVATE) }
+        fun saveResumePosition() {
+            val controller = mediaController ?: return
+            if (item.type != "Videos") return
+            val pos = controller.currentPosition
+            val duration = controller.duration
+            if (duration != androidx.media3.common.C.TIME_UNSET && duration > 0L && pos >= duration - 5000L) {
+                resumePrefs.edit().remove("pos_${item.id}").apply()
+            } else if (pos > 5000L) {
+                resumePrefs.edit().putLong("pos_${item.id}", pos).apply()
+            }
+        }
         fun revealPlaybackControls() {
             showPlaybackControls = true
             playbackControlsRevision++
@@ -2717,9 +2729,14 @@ private fun CloudFileCard(
         }
         LaunchedEffect(mediaController, mediaUri, item.id, item.type) {
             val controller = mediaController
+            var resumeSaveTicks = 0
             while (true) {
                 if (controller != null) {
                     if (item.type == "Videos") videoIsPlaying = controller.isPlaying
+                    if (item.type == "Videos" && controller.isPlaying) {
+                        resumeSaveTicks += 1
+                        if (resumeSaveTicks >= 20) { resumeSaveTicks = 0; saveResumePosition() }
+                    }
                     playbackPosition = controller.currentPosition.coerceAtLeast(0L)
                     val duration = controller.duration
                     playbackDuration = if (duration != androidx.media3.common.C.TIME_UNSET && duration > 0L) duration else 0L
@@ -2748,7 +2765,22 @@ private fun CloudFileCard(
                 String.format(Locale.getDefault(), "%02d:%02d", minutes, remainder)
             }
         }
+        var seekFeedback by remember(mediaUri) { mutableStateOf("") }
+        var seekFeedbackTick by remember(mediaUri) { mutableStateOf(0) }
+        LaunchedEffect(seekFeedbackTick) {
+            if (seekFeedbackTick > 0) { delay(700); seekFeedback = "" }
+        }
+        fun skipBy(deltaMs: Long) {
+            val controller = mediaController ?: return
+            val duration = controller.duration.takeIf { it != androidx.media3.common.C.TIME_UNSET && it > 0L }
+            val target = (controller.currentPosition + deltaMs).coerceAtLeast(0L)
+            controller.seekTo(if (duration != null) target.coerceAtMost(duration) else target)
+            seekFeedback = if (deltaMs < 0) "−${-deltaMs / 1000}s" else "+${deltaMs / 1000}s"
+            seekFeedbackTick += 1
+            revealPlaybackControls()
+        }
         fun closeMediaPlayer() {
+            saveResumePosition()
             mediaController?.let { controller ->
                 // Stop playback and clear the active media item so the MediaSession
                 // notification and lock-screen controls are dismissed as well.
@@ -2771,9 +2803,11 @@ private fun CloudFileCard(
                     MediaMetadata.Builder().setTitle(item.name).setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC).build()
                 ).build())
             } else {
+                val savedPosition = resumePrefs.getLong("pos_${item.id}", 0L)
+                controller.setPlaybackSpeed(1f)
                 controller.setMediaItem(MediaItem.Builder().setUri(mediaUri).setMediaMetadata(
                     MediaMetadata.Builder().setTitle(item.name).build()
-                ).build())
+                ).build(), if (item.type == "Videos" && savedPosition > 5000L) savedPosition else 0L)
             }
             controller.prepare()
             controller.play()
@@ -2825,11 +2859,16 @@ private fun CloudFileCard(
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        TextButton(onClick = { controller.seekBack() }) { Text("−10s", color = Color.White, fontSize = 12.sp) }
+                        TextButton(onClick = { skipBy(-10_000L) }) { Text("−10s", color = Color.White, fontSize = 12.sp) }
                         TextButton(onClick = { if (controller.isPlaying) controller.pause() else controller.play() }) {
                             Text(if (controller.isPlaying) "Pause" else "Play", color = Color.White, fontWeight = FontWeight.Bold)
                         }
-                        TextButton(onClick = { controller.seekForward() }) { Text("+10s", color = Color.White, fontSize = 12.sp) }
+                        TextButton(onClick = { skipBy(10_000L) }) { Text("+10s", color = Color.White, fontSize = 12.sp) }
+                        TextButton(onClick = {
+                            playbackSpeed = when (playbackSpeed) { 1f -> 1.5f; 1.5f -> 2f; 2f -> 0.5f; else -> 1f }
+                            controller.setPlaybackSpeed(playbackSpeed)
+                            revealPlaybackControls()
+                        }) { Text("${playbackSpeed}x", color = if (playbackSpeed != 1f) Color(0xFF8BE0B0) else Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
                     }
                 }
         }
@@ -2889,6 +2928,26 @@ private fun CloudFileCard(
                             },
                             modifier = Modifier.fillMaxSize()
                         )
+                        if (item.type == "Videos") {
+                            Box(
+                                Modifier.fillMaxSize().pointerInput(mediaController) {
+                                    detectTapGestures(
+                                        onTap = { togglePlaybackControls() },
+                                        onDoubleTap = { offset ->
+                                            if (offset.x < size.width / 2f) skipBy(-10_000L) else skipBy(10_000L)
+                                        }
+                                    )
+                                }
+                            )
+                            if (seekFeedback.isNotEmpty()) {
+                                Text(
+                                    seekFeedback, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 22.sp,
+                                    modifier = Modifier.align(Alignment.Center)
+                                        .background(Color(0x99000000), RoundedCornerShape(24.dp))
+                                        .padding(horizontal = 20.dp, vertical = 10.dp)
+                                )
+                            }
+                        }
                         if (item.type == "Videos" && showPlaybackControls) {
                             TextButton(
                                 onClick = {
