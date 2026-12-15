@@ -1,9 +1,9 @@
 {
-  "versionCode": 29,
-  "versionName": "2.2.25",
+  "versionCode": 30,
+  "versionName": "2.2.26",
   "apkUrl": "https://github.com/sujitbd-tech/TeleSky-2.0/releases/latest/download/TeleSky.apk",
-  "sha256": "b12adb4b9822a364b372eedd788f7899a9e9dfb4670cdf74c164e4fa8229bdc8",
+  "sha256": "2fca1e029a7e97ef22014a73a5b31ef2c0d77a08d4b6b7e2649a638e01b5d34d",
   "changelog": [
-    "TeleSky title size adjusted to look better."
+    "Fixes the duplicated up-to-date message in the update card."
   ]
 }
