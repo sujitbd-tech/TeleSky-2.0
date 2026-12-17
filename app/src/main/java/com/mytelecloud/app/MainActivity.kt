@@ -1090,6 +1090,12 @@ private fun TeleSkyHomeScreen(
                                 telegramChannels.filter { it.chatId == selectedStorageChannel?.chatId }
                             }
                             if (channelPickerOpen) {
+                                CreateChannelRow(onCreated = { channel ->
+                                    TelegramChannelManager.selectChannel(context, channel)
+                                    showAllChannels = false
+                                    channelPickerDismissed = false
+                                    channelSearchQuery = ""
+                                })
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,

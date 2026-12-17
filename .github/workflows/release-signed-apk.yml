@@ -114,8 +114,7 @@ jobs:
             "apkUrl": "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/TeleSky.apk",
             "sha256": "$SHA256",
             "changelog": [
-              "Added a first-time guide: create or pick your private backup channel, turn on Auto Backup, and allow battery permissions.",
-              "Settings has a new \"Getting Started Guide\" row to see these steps again anytime."
+              "You can now create a new private channel directly from the Home storage picker and from Auto Backup's channel picker."
             ]
           }
           EOF

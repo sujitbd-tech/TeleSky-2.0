@@ -148,6 +148,81 @@ internal fun OnboardingOverlay(onFinished: () -> Unit) {
     }
 }
 
+/** Small "+ Create new channel" row usable anywhere a channel-picker list is shown. */
+@Composable
+internal fun CreateChannelRow(onCreated: (TelegramChannel) -> Unit) {
+    var showCreate by remember { mutableStateOf(false) }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { showCreate = true }
+            .padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text("✨", fontSize = 16.sp)
+        Spacer(Modifier.width(8.dp))
+        Text("Create a new private channel", color = GuideAccent, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+    }
+    if (showCreate) {
+        CreateChannelDialog(
+            onDismiss = { showCreate = false },
+            onCreated = { showCreate = false; onCreated(it) }
+        )
+    }
+}
+
+@Composable
+internal fun CreateChannelDialog(onDismiss: () -> Unit, onCreated: (TelegramChannel) -> Unit) {
+    var name by remember { mutableStateOf("TeleSky Backup ☁️") }
+    var creating by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = { if (!creating) onDismiss() },
+        title = { Text("Create new channel") },
+        text = {
+            Column {
+                Text(
+                    "This will be a private channel only you can see.",
+                    fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(10.dp))
+                if (creating) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(color = GuideAccent, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Text("Creating…", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
+                    }
+                } else {
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (error.isNotBlank()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !creating,
+                onClick = {
+                    creating = true
+                    error = ""
+                    TelegramAuthManager.createPrivateChannel(name) { channel, message ->
+                        creating = false
+                        if (channel != null) onCreated(channel) else error = message ?: "Could not create the channel."
+                    }
+                }
+            ) { Text("Create") }
+        },
+        dismissButton = { TextButton(enabled = !creating, onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
 @Composable
 private fun GuideHeading(emoji: String, title: String, subtitle: String) {
     Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {

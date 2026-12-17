@@ -12,8 +12,8 @@ android {
         applicationId = "com.mytelecloud.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 33
-        versionName = "2.2.29"
+        versionCode = 34
+        versionName = "2.2.30"
 
         // The current official TDLib artifact is built for 64-bit ARM only.
         ndk {

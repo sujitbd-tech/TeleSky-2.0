@@ -446,6 +446,11 @@ internal fun AutoBackupCard() {
             title = { Text("Backup channel") },
             text = {
                 Column {
+                    CreateChannelRow(onCreated = { channel ->
+                        AutoBackup.setChannel(context, channel)
+                        channelTitle = channel.title
+                        showChannelPicker = false
+                    })
                     androidx.compose.material3.OutlinedTextField(
                         value = query,
                         onValueChange = { query = it },
