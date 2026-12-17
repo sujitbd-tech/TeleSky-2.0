@@ -1,10 +1,9 @@
 {
-  "versionCode": 31,
-  "versionName": "2.2.27",
+  "versionCode": 32,
+  "versionName": "2.2.28",
   "apkUrl": "https://github.com/sujitbd-tech/TeleSky-2.0/releases/latest/download/TeleSky.apk",
-  "sha256": "e266f7b7df0f8c386fd9ce5e2be670e830c96e7e698a3869d8cee6ac6dfc6690",
+  "sha256": "fbde45798dbece9ebaf12c7e90a19efab013edac5848b1d40f78dd44d49b80f2",
   "changelog": [
-    "Settings is now organized into groups: Backup, Security, App and Account.",
-    "Tap a row to open its page; the status shows on each row."
+    "Search box added to the Auto Backup channel picker."
   ]
 }
