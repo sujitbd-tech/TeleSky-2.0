@@ -66,6 +66,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -1436,6 +1437,39 @@ private fun TeleSkyHomeScreen(
 
 
 @Composable
+private fun SettingsGroupLabel(text: String) {
+    Spacer(Modifier.height(18.dp))
+    Text(text, color = CloudGreen, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.padding(start = 6.dp, bottom = 6.dp))
+}
+
+@Composable
+private fun SettingsGroupBox(content: @Composable ColumnScope.() -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) { Column(content = content) }
+}
+
+@Composable
+private fun SettingsMenuRow(icon: String, title: String, subtitle: String, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable { onClick() }.padding(horizontal = 14.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier.size(38.dp).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(11.dp)),
+            contentAlignment = Alignment.Center
+        ) { Text(icon, fontSize = 18.sp) }
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(title, color = MaterialTheme.colorScheme.onSurface, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.5.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        }
+        Text("›", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 22.sp)
+    }
+}
+
+@Composable
 private fun SecuritySettingsScreen(context: Context, activity: MainActivity, appearanceMode: String, onAppearanceChange: (String) -> Unit) {
     var pinEnabled by remember { mutableStateOf(AppSecurity.isPinEnabled(context)) }
     var biometricEnabled by remember { mutableStateOf(AppSecurity.isBiometricEnabled(context)) }
@@ -1448,6 +1482,8 @@ private fun SecuritySettingsScreen(context: Context, activity: MainActivity, app
     var autoLockTimeout by remember { mutableStateOf(AppSecurity.getAutoLockTimeout(context)) }
     var backupMessage by remember { mutableStateOf("") }
     var restoreUri by remember { mutableStateOf<Uri?>(null) }
+    var page by remember { mutableStateOf("") }
+    BackHandler(enabled = page.isNotEmpty()) { page = "" }
     val backupExportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
@@ -1467,11 +1503,39 @@ private fun SecuritySettingsScreen(context: Context, activity: MainActivity, app
         modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
             .verticalScroll(rememberScrollState()).padding(start = 20.dp, top = 20.dp, end = 20.dp, bottom = 120.dp)
     ) {
-        Text("Settings", color = MaterialTheme.colorScheme.onSurface, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(6.dp))
-        Text("Protect your personal cloud storage.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
-        Spacer(Modifier.height(24.dp))
-        Card(
+        if (page.isEmpty()) {
+            Text("Settings", color = MaterialTheme.colorScheme.onSurface, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(6.dp))
+            Text("Your cloud, your rules.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
+            Spacer(Modifier.height(8.dp))
+            SettingsGroupLabel("BACKUP")
+            SettingsGroupBox {
+                val backupOn = AutoBackup.enabled(context)
+                SettingsMenuRow("📤", "Auto Backup", if (backupOn) "On • " + AutoBackup.status(context).ifBlank { "Waiting for new photos" } else "Off") { page = "backup" }
+                SettingsMenuRow("💾", "Backup & Restore", "Save or restore your file index") { page = "restore" }
+            }
+            SettingsGroupLabel("SECURITY")
+            SettingsGroupBox {
+                SettingsMenuRow("🔒", "PIN, Biometric & Auto Lock",
+                    (if (pinEnabled) "PIN on" else "PIN off") + " • " + (if (biometricEnabled) "Biometric on" else "Biometric off")) { page = "security" }
+            }
+            SettingsGroupLabel("APP")
+            SettingsGroupBox {
+                SettingsMenuRow("🎨", "Appearance", when (appearanceMode) { "System" -> "System default"; else -> "$appearanceMode mode" }) { page = "appearance" }
+                SettingsMenuRow("🔄", "App Updates", "TeleSky ${BuildConfig.VERSION_NAME}") { page = "updates" }
+            }
+            SettingsGroupLabel("ACCOUNT")
+            SettingsGroupBox {
+                SettingsMenuRow("👤", "Telegram Account", "Switch to another account") { page = "account" }
+            }
+        } else {
+            Text(
+                "‹ Settings", color = CloudGreen, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.clickable { page = "" }.padding(vertical = 6.dp, horizontal = 2.dp)
+            )
+            Spacer(Modifier.height(10.dp))
+        }
+        if (page == "appearance") Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(18.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
@@ -1495,12 +1559,9 @@ private fun SecuritySettingsScreen(context: Context, activity: MainActivity, app
                 }
             }
         }
-        Spacer(Modifier.height(14.dp))
-        TeleSkyUpdaterCard()
-        Spacer(Modifier.height(14.dp))
-        AutoBackupCard()
-        Spacer(Modifier.height(14.dp))
-        Card(
+        if (page == "updates") TeleSkyUpdaterCard()
+        if (page == "backup") AutoBackupCard()
+        if (page == "account") Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(20.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
@@ -1515,8 +1576,7 @@ private fun SecuritySettingsScreen(context: Context, activity: MainActivity, app
                 }
             }
         }
-        Spacer(Modifier.height(14.dp))
-        Card(
+        if (page == "restore") Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(20.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
@@ -1545,8 +1605,7 @@ private fun SecuritySettingsScreen(context: Context, activity: MainActivity, app
                 }
             }
         }
-        Spacer(Modifier.height(14.dp))
-        Card(
+        if (page == "security") Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(20.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
