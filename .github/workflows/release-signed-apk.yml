@@ -114,8 +114,7 @@ jobs:
             "apkUrl": "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/TeleSky.apk",
             "sha256": "$SHA256",
             "changelog": [
-              "Settings is now organized into groups: Backup, Security, App and Account.",
-              "Tap a row to open its page; the status shows on each row."
+              "Search box added to the Auto Backup channel picker."
             ]
           }
           EOF

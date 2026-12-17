@@ -439,19 +439,35 @@ internal fun AutoBackupCard() {
         )
     }
     if (showChannelPicker) {
+        var query by remember { mutableStateOf("") }
+        val shown = channels.filter { query.isBlank() || it.title.contains(query.trim(), ignoreCase = true) }
         AlertDialog(
             onDismissRequest = { showChannelPicker = false },
             title = { Text("Backup channel") },
             text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    if (channels.isEmpty()) Text("No channels loaded yet. Open Home and tap Refresh.")
-                    channels.forEach { channel ->
-                        TextButton(onClick = {
-                            AutoBackup.setChannel(context, channel)
-                            channelTitle = channel.title
-                            showChannelPicker = false
-                        }, modifier = Modifier.fillMaxWidth()) {
-                            Text(channel.title, maxLines = 1, modifier = Modifier.fillMaxWidth())
+                Column {
+                    androidx.compose.material3.OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        singleLine = true,
+                        placeholder = { Text("Search channel or Saved Messages") },
+                        trailingIcon = {
+                            if (query.isNotEmpty()) TextButton(onClick = { query = "" }) { Text("Clear") }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        if (channels.isEmpty()) Text("No channels loaded yet. Open Home and tap Refresh.")
+                        else if (shown.isEmpty()) Text("No channel found for \"${query.trim()}\".")
+                        shown.forEach { channel ->
+                            TextButton(onClick = {
+                                AutoBackup.setChannel(context, channel)
+                                channelTitle = channel.title
+                                showChannelPicker = false
+                            }, modifier = Modifier.fillMaxWidth()) {
+                                Text(channel.title, maxLines = 1, modifier = Modifier.fillMaxWidth())
+                            }
                         }
                     }
                 }
