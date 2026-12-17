@@ -1,9 +1,10 @@
 {
-  "versionCode": 30,
-  "versionName": "2.2.26",
+  "versionCode": 31,
+  "versionName": "2.2.27",
   "apkUrl": "https://github.com/sujitbd-tech/TeleSky-2.0/releases/latest/download/TeleSky.apk",
-  "sha256": "2fca1e029a7e97ef22014a73a5b31ef2c0d77a08d4b6b7e2649a638e01b5d34d",
+  "sha256": "e266f7b7df0f8c386fd9ce5e2be670e830c96e7e698a3869d8cee6ac6dfc6690",
   "changelog": [
-    "Fixes the duplicated up-to-date message in the update card."
+    "Settings is now organized into groups: Backup, Security, App and Account.",
+    "Tap a row to open its page; the status shows on each row."
   ]
 }
