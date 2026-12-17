@@ -1,9 +1,10 @@
 {
-  "versionCode": 32,
-  "versionName": "2.2.28",
+  "versionCode": 33,
+  "versionName": "2.2.29",
   "apkUrl": "https://github.com/sujitbd-tech/TeleSky-2.0/releases/latest/download/TeleSky.apk",
-  "sha256": "fbde45798dbece9ebaf12c7e90a19efab013edac5848b1d40f78dd44d49b80f2",
+  "sha256": "fe62a5095c00757c0f48860e6514d4a9c660a0a5f7ab30e302e0d3e39d24592f",
   "changelog": [
-    "Search box added to the Auto Backup channel picker."
+    "Added a first-time guide: create or pick your private backup channel, turn on Auto Backup, and allow battery permissions.",
+    "Settings has a new \"Getting Started Guide\" row to see these steps again anytime."
   ]
 }
