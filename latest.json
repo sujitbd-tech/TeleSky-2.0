@@ -1,10 +1,9 @@
 {
-  "versionCode": 33,
-  "versionName": "2.2.29",
+  "versionCode": 34,
+  "versionName": "2.2.30",
   "apkUrl": "https://github.com/sujitbd-tech/TeleSky-2.0/releases/latest/download/TeleSky.apk",
-  "sha256": "fe62a5095c00757c0f48860e6514d4a9c660a0a5f7ab30e302e0d3e39d24592f",
+  "sha256": "064699365fb1129f2679de643f83dfa2babb0b3ff8db165e07c1daca687ce51e",
   "changelog": [
-    "Added a first-time guide: create or pick your private backup channel, turn on Auto Backup, and allow battery permissions.",
-    "Settings has a new \"Getting Started Guide\" row to see these steps again anytime."
+    "You can now create a new private channel directly from the Home storage picker and from Auto Backup's channel picker."
   ]
 }
