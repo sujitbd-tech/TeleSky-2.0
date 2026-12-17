@@ -1,10 +1,9 @@
 {
-  "versionCode": 35,
-  "versionName": "2.2.31",
+  "versionCode": 36,
+  "versionName": "2.2.32",
   "apkUrl": "https://github.com/sujitbd-tech/TeleSky-2.0/releases/latest/download/TeleSky.apk",
-  "sha256": "92a71e22a23f62e3c54560e2dcbd82fd6b7afe3e2dc7fc5ee4b925b0151ca749",
+  "sha256": "a2eb2103028d38a177de0cd295a467d602b1c84c47c75715e7209a6d90a01234",
   "changelog": [
-    "The update download now keeps running in the background with a notification, so leaving the app no longer stops it.",
-    "If a download gets interrupted, the next attempt resumes instead of starting over from 0%."
+    "Fixed: the back button inside Getting Started Guide now steps back through the guide instead of opening the exit dialog."
   ]
 }
