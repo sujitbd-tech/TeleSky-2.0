@@ -480,11 +480,17 @@ private fun TeleSkyHomeScreen(
             selectedStorageChannel?.let { TelegramAuthManager.loadStorageFiles(it.chatId) }
         }
     }
+    var showOnboarding by remember { mutableStateOf(false) }
+    var onboardingChecked by remember { mutableStateOf(false) }
     LaunchedEffect(authState.stage) {
         if (authState.stage == "ready") {
             // Refresh account and channel metadata after TDLib restores the saved session.
             TelegramAuthManager.refreshAccountInfo()
             TelegramChannelManager.refresh()
+            if (!onboardingChecked) {
+                onboardingChecked = true
+                showOnboarding = OnboardingManager.shouldShow(context, selectedStorageChannel != null)
+            }
         }
         loginInput = ""
         if (showTelegramLogin && authState.stage in listOf("phone", "code", "password")) {
@@ -659,7 +665,7 @@ private fun TeleSkyHomeScreen(
         }
     ) { innerPadding ->
         if (selectedTab == "Settings") {
-            SecuritySettingsScreen(context, activity, appearanceMode, onAppearanceChange)
+            SecuritySettingsScreen(context, activity, appearanceMode, onAppearanceChange) { showOnboarding = true }
         } else if (selectedTab == "Files") {
             FilesBrowserScreen(selectedStorageChannel, selectedFilesCategory, onCategoryChange = { selectedFilesCategory = it }, onRefresh = { refreshEntireApp() })
         } else if (selectedTab == "Transfers") {
@@ -1247,6 +1253,10 @@ private fun TeleSkyHomeScreen(
 
     TeleSkyUpdatePopup()
 
+    if (showOnboarding) {
+        OnboardingOverlay(onFinished = { showOnboarding = false })
+    }
+
     if (showExitDialog) {
         AlertDialog(
             onDismissRequest = { showExitDialog = false },
@@ -1470,7 +1480,7 @@ private fun SettingsMenuRow(icon: String, title: String, subtitle: String, onCli
 }
 
 @Composable
-private fun SecuritySettingsScreen(context: Context, activity: MainActivity, appearanceMode: String, onAppearanceChange: (String) -> Unit) {
+private fun SecuritySettingsScreen(context: Context, activity: MainActivity, appearanceMode: String, onAppearanceChange: (String) -> Unit, onShowGuide: () -> Unit) {
     var pinEnabled by remember { mutableStateOf(AppSecurity.isPinEnabled(context)) }
     var biometricEnabled by remember { mutableStateOf(AppSecurity.isBiometricEnabled(context)) }
     var showPinDialog by remember { mutableStateOf(false) }
@@ -1523,6 +1533,7 @@ private fun SecuritySettingsScreen(context: Context, activity: MainActivity, app
             SettingsGroupBox {
                 SettingsMenuRow("🎨", "Appearance", when (appearanceMode) { "System" -> "System default"; else -> "$appearanceMode mode" }) { page = "appearance" }
                 SettingsMenuRow("🔄", "App Updates", "TeleSky ${BuildConfig.VERSION_NAME}") { page = "updates" }
+                SettingsMenuRow("🧭", "Getting Started Guide", "See the welcome steps again") { onShowGuide() }
             }
             SettingsGroupLabel("ACCOUNT")
             SettingsGroupBox {

@@ -926,6 +926,26 @@ object TelegramAuthManager {
         client?.send(TdApi.GetChat(chatId)) { }
     }
 
+    /** Creates a brand-new private channel for storage, used by the first-time guide. */
+    fun createPrivateChannel(title: String, onResult: (TelegramChannel?, String?) -> Unit) {
+        val activeClient = client
+        if (activeClient == null) {
+            onResult(null, "Not connected to Telegram yet.")
+            return
+        }
+        val trimmed = title.trim().ifBlank { "TeleSky Backup" }
+        activeClient.send(TdApi.CreateNewSupergroupChat(trimmed, false, true, "", null, 0, false)) { result ->
+            when (result) {
+                is TdApi.Chat -> {
+                    prepareChat(result.id)
+                    onResult(TelegramChannel(result.id, result.title), null)
+                }
+                is TdApi.Error -> onResult(null, result.message)
+                else -> onResult(null, "Could not create the channel.")
+            }
+        }
+    }
+
     /** Stops a pending upload (used when Auto Backup loses its allowed network). */
     fun cancelUploadByPath(filePath: String, chatId: Long) {
         val messageId = uploadMessageIdsByPath.remove(filePath)
