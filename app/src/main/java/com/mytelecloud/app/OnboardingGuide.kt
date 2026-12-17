@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -86,6 +87,16 @@ internal fun OnboardingOverlay(onFinished: () -> Unit) {
     val context = LocalContext.current
     var step by remember { mutableStateOf(0) }
     val totalSteps = 4
+
+    // Back should step through the guide (and close it from the first step) instead of
+    // falling through to the app's own exit confirmation underneath this overlay.
+    BackHandler(enabled = true) {
+        if (step > 0) step -= 1
+        else {
+            OnboardingManager.markCompleted(context)
+            onFinished()
+        }
+    }
 
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(
@@ -251,6 +262,9 @@ private fun WelcomeStep() {
 @Composable
 private fun ChannelSetupStep(onDone: () -> Unit) {
     var mode by remember { mutableStateOf("choose") } // choose | create | creating | existing | done
+    // While picking how to get a channel, back should return to the two options first,
+    // not immediately step back out of this whole guide step.
+    BackHandler(enabled = mode == "create" || mode == "existing") { mode = "choose" }
     var channelName by remember { mutableStateOf("TeleSky Backup ☁️") }
     var error by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
