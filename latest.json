@@ -1,9 +1,10 @@
 {
-  "versionCode": 34,
-  "versionName": "2.2.30",
+  "versionCode": 35,
+  "versionName": "2.2.31",
   "apkUrl": "https://github.com/sujitbd-tech/TeleSky-2.0/releases/latest/download/TeleSky.apk",
-  "sha256": "064699365fb1129f2679de643f83dfa2babb0b3ff8db165e07c1daca687ce51e",
+  "sha256": "92a71e22a23f62e3c54560e2dcbd82fd6b7afe3e2dc7fc5ee4b925b0151ca749",
   "changelog": [
-    "You can now create a new private channel directly from the Home storage picker and from Auto Backup's channel picker."
+    "The update download now keeps running in the background with a notification, so leaving the app no longer stops it.",
+    "If a download gets interrupted, the next attempt resumes instead of starting over from 0%."
   ]
 }
