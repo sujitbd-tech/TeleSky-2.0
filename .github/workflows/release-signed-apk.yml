@@ -114,7 +114,8 @@ jobs:
             "apkUrl": "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/TeleSky.apk",
             "sha256": "$SHA256",
             "changelog": [
-              "You can now create a new private channel directly from the Home storage picker and from Auto Backup's channel picker."
+              "The update download now keeps running in the background with a notification, so leaving the app no longer stops it.",
+              "If a download gets interrupted, the next attempt resumes instead of starting over from 0%."
             ]
           }
           EOF

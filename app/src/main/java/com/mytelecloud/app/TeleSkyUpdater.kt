@@ -102,7 +102,10 @@ internal object TeleSkyUpdateManager {
                         popupVisible = if (newer) true else it.popupVisible
                     )
                 }
-                if (newer) markAlreadyDownloaded(appContext, latest)
+                if (newer) {
+                    markAlreadyDownloaded(appContext, latest)
+                    markPartialDownload(appContext, latest)
+                }
             } catch (error: Exception) {
                 mutableState.update {
                     it.copy(
@@ -163,6 +166,18 @@ internal object TeleSkyUpdateManager {
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
+    /** If an earlier attempt left a partial file on disk, show "Resume" instead of "Update". */
+    private fun markPartialDownload(context: Context, release: TeleSkyRelease) {
+        if (mutableState.value.apkFile != null) return
+        try {
+            val target = apkFileFor(context, release)
+            val part = File(target.parentFile, target.name + ".part")
+            if (part.isFile && part.length() > 0L) {
+                mutableState.update { it.copy(downloadedBytes = part.length()) }
+            }
+        } catch (_: Exception) { }
+    }
+
     /** If this version was already downloaded and verified earlier, offer Install right away. */
     private fun markAlreadyDownloaded(context: Context, release: TeleSkyRelease) {
         try {
@@ -179,19 +194,39 @@ internal object TeleSkyUpdateManager {
         val appContext = context.applicationContext
         val release = mutableState.value.release ?: return
         if (mutableState.value.downloading || !isNewer(release)) return
+        val target = apkFileFor(appContext, release)
+        val part = File(target.parentFile, target.name + ".part")
+        // Resume a partial download left over from before the app was closed or killed,
+        // instead of throwing away progress and starting at 0% again.
+        val resumeFrom = if (part.isFile) part.length() else 0L
         mutableState.update {
             it.copy(
-                downloading = true, progress = 0, downloadedBytes = 0L, totalBytes = 0L,
-                apkFile = null, message = "Connecting to the update server…"
+                downloading = true, progress = 0, downloadedBytes = resumeFrom, totalBytes = 0L,
+                apkFile = null, message = if (resumeFrom > 0L) "Resuming the update download…" else "Connecting to the update server…"
             )
         }
+        // A plain background thread gets killed the moment the app is no longer in the
+        // foreground; this foreground service keeps the process (and this thread) alive.
+        UpdateForegroundService.refresh(appContext)
         Thread {
-            val target = apkFileFor(appContext, release)
-            val part = File(target.parentFile, target.name + ".part")
             var connection: HttpURLConnection? = null
             try {
                 target.delete()
-                part.delete()
+                // The file on disk might already be the complete, correct APK (e.g. the app
+                // was killed right after the last byte arrived but before the rename). Skip
+                // the network entirely in that case.
+                if (resumeFrom > 0L && sha256Of(part).equals(release.sha256, ignoreCase = true)) {
+                    if (part.renameTo(target)) {
+                        mutableState.update {
+                            it.copy(
+                                downloading = false, progress = 100, downloadedBytes = resumeFrom,
+                                totalBytes = resumeFrom, apkFile = target,
+                                message = "Download verified. Ready to install.", popupVisible = true
+                            )
+                        }
+                        return@Thread
+                    }
+                }
                 connection = (URL(release.apkUrl).openConnection() as HttpURLConnection).apply {
                     connectTimeout = 15000
                     readTimeout = 30000
@@ -200,14 +235,34 @@ internal object TeleSkyUpdateManager {
                     setRequestProperty("Accept", "application/vnd.android.package-archive, application/octet-stream")
                     // No compression, so the reported size matches the bytes we count.
                     setRequestProperty("Accept-Encoding", "identity")
+                    if (resumeFrom > 0L) setRequestProperty("Range", "bytes=$resumeFrom-")
                 }
-                if (connection.responseCode !in 200..299) error("Server returned HTTP ${connection.responseCode}.")
-                val total = connection.contentLengthLong.coerceAtLeast(0L)
+                val responseCode = connection.responseCode
+                if (responseCode !in 200..299) error("Server returned HTTP $responseCode.")
+                val resuming = resumeFrom > 0L && responseCode == HttpURLConnection.HTTP_PARTIAL
                 val digest = MessageDigest.getInstance("SHA-256")
                 var downloaded = 0L
+                if (resuming) {
+                    // Feed the bytes already on disk into the digest so the final checksum
+                    // still covers the whole file, not just the newly downloaded part.
+                    part.inputStream().use { existing ->
+                        val buffer = ByteArray(256 * 1024)
+                        while (true) {
+                            val count = existing.read(buffer)
+                            if (count < 0) break
+                            digest.update(buffer, 0, count)
+                            downloaded += count
+                        }
+                    }
+                } else {
+                    part.delete()
+                }
+                val total = (connection.contentLengthLong.coerceAtLeast(0L)).let { fromServer ->
+                    if (resuming && fromServer > 0L) fromServer + downloaded else fromServer
+                }
                 var lastReport = 0L
                 connection.inputStream.use { input ->
-                    part.outputStream().use { output ->
+                    java.io.FileOutputStream(part, resuming).use { output ->
                         val buffer = ByteArray(256 * 1024)
                         while (true) {
                             val count = input.read(buffer)
@@ -232,11 +287,13 @@ internal object TeleSkyUpdateManager {
                 }
                 val actual = digest.digest().joinToString("") { "%02x".format(it) }
                 if (!actual.equals(release.sha256, ignoreCase = true)) {
+                    // A real mismatch (not just an interrupted download) — this file cannot
+                    // be resumed into something valid, so remove it and start over next time.
                     part.delete()
                     mutableState.update {
                         it.copy(
-                            downloading = false, progress = 0,
-                            message = "APK verification failed. The downloaded file was removed."
+                            downloading = false, progress = 0, downloadedBytes = 0L,
+                            message = "APK verification failed. Please try again."
                         )
                     }
                     return@Thread
@@ -251,15 +308,17 @@ internal object TeleSkyUpdateManager {
                     )
                 }
             } catch (error: Exception) {
-                part.delete()
+                // Keep the partial file — the next attempt resumes from here instead of
+                // downloading everything again from 0%.
                 mutableState.update {
                     it.copy(
                         downloading = false,
-                        message = "Download failed: ${error.message ?: "Network error"}. Please try again."
+                        message = "Download paused: ${error.message ?: "network error"}. Tap Resume to continue."
                     )
                 }
             } finally {
                 connection?.disconnect()
+                UpdateForegroundService.refresh(appContext)
             }
         }.apply { isDaemon = true; name = "TeleSky-update-download" }.start()
     }
@@ -343,6 +402,7 @@ fun TeleSkyUpdatePopup() {
                 when {
                     state.apkFile != null -> Button(onClick = { TeleSkyUpdateManager.install(context) }) { Text("Install Update") }
                     state.downloading -> Button(onClick = { }, enabled = false) { Text("Downloading…") }
+                    state.downloadedBytes > 0L -> Button(onClick = { TeleSkyUpdateManager.download(context) }) { Text("Resume Download") }
                     else -> Button(onClick = { TeleSkyUpdateManager.download(context) }) { Text("Update") }
                 }
             },
@@ -393,7 +453,15 @@ fun TeleSkyUpdaterCard() {
                     Button(
                         enabled = !state.downloading,
                         onClick = { TeleSkyUpdateManager.download(context) }
-                    ) { Text(if (state.downloading) "Downloading…" else "Download Update") }
+                    ) {
+                        Text(
+                            when {
+                                state.downloading -> "Downloading…"
+                                state.downloadedBytes > 0L -> "Resume Download"
+                                else -> "Download Update"
+                            }
+                        )
+                    }
                 }
                 if (newer && state.apkFile != null) {
                     Button(onClick = { TeleSkyUpdateManager.install(context) }) { Text("Install Update") }
