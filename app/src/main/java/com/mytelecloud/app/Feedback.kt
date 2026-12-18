@@ -1,6 +1,8 @@
 package com.mytelecloud.app
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -20,12 +22,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Send
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -103,7 +107,14 @@ internal fun FeedbackCard() {
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(messages, key = { it.id }) { message ->
-                    FeedbackBubble(message)
+                    FeedbackBubble(
+                        message = message,
+                        onDelete = {
+                            TelegramAuthManager.deleteFeedbackMessage(message.id, message.fromMe) { ok, failure ->
+                                if (!ok) error = failure ?: "Could not delete the message."
+                            }
+                        }
+                    )
                 }
             }
             Spacer(Modifier.height(10.dp))
@@ -145,8 +156,9 @@ internal fun FeedbackCard() {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun FeedbackBubble(message: FeedbackChatMessage) {
+private fun FeedbackBubble(message: FeedbackChatMessage, onDelete: () -> Unit) {
     val bubbleColor = if (message.fromMe) FeedbackAccent else MaterialTheme.colorScheme.surfaceVariant
     val textColor = if (message.fromMe) Color.White else MaterialTheme.colorScheme.onSurface
     val alignment = if (message.fromMe) Alignment.CenterEnd else Alignment.CenterStart
@@ -155,11 +167,14 @@ private fun FeedbackBubble(message: FeedbackChatMessage) {
     } else {
         RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 4.dp, bottomEnd = 16.dp)
     }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
+
     Box(modifier = Modifier.fillMaxWidth(), contentAlignment = alignment) {
         Column(
             modifier = Modifier
                 .widthIn(max = 260.dp)
                 .background(bubbleColor, shape)
+                .combinedClickable(onClick = {}, onLongClick = { showDeleteConfirm = true })
                 .padding(horizontal = 14.dp, vertical = 10.dp)
         ) {
             Text(message.text, color = textColor, fontSize = 13.5.sp, lineHeight = 18.sp)
@@ -169,5 +184,30 @@ private fun FeedbackBubble(message: FeedbackChatMessage) {
                 color = textColor.copy(alpha = 0.65f), fontSize = 10.sp, fontWeight = FontWeight.Normal
             )
         }
+    }
+
+    if (showDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            title = { Text("Delete message?") },
+            text = {
+                Text(
+                    if (message.fromMe) {
+                        "This deletes it for both you and the developer, just like deleting a message in Telegram."
+                    } else {
+                        "This only removes it from your view here — it won't affect the developer's copy."
+                    }
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showDeleteConfirm = false
+                    onDelete()
+                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) { Text("Cancel") }
+            }
+        )
     }
 }

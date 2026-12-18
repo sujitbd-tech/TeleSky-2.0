@@ -965,6 +965,38 @@ object TelegramAuthManager {
         if (feedbackUserId != 0L && update is TdApi.UpdateUserStatus && update.userId == feedbackUserId) {
             updateFeedbackPresence(update.status)
         }
+        if (feedbackChatId != 0L && update is TdApi.UpdateDeleteMessages && update.chatId == feedbackChatId && update.isPermanent) {
+            val removedIds = update.messageIds.toSet()
+            mutableFeedbackMessages.value = mutableFeedbackMessages.value.filterNot { it.id in removedIds }
+        }
+    }
+
+    /**
+     * Removes one feedback-chat message. A message the user sent is revoked (deleted for both
+     * sides, same as Telegram's own "Delete for everyone"); a message the developer sent is
+     * only cleared from this device's view, since TDLib can't revoke someone else's message.
+     */
+    fun deleteFeedbackMessage(messageId: Long, fromMe: Boolean, onResult: (Boolean, String?) -> Unit) {
+        val activeClient = client
+        if (activeClient == null || feedbackChatId == 0L) {
+            onResult(false, "Not connected to Telegram yet.")
+            return
+        }
+        activeClient.send(TdApi.DeleteMessages(feedbackChatId, longArrayOf(messageId), fromMe)) { result ->
+            when (result) {
+                is TdApi.Ok -> {
+                    mutableFeedbackMessages.value = mutableFeedbackMessages.value.filterNot { it.id == messageId }
+                    onResult(true, null)
+                }
+                is TdApi.Error -> onResult(false, result.message)
+                else -> onResult(false, "Could not delete the message.")
+            }
+        }
+    }
+
+    /** Clears the whole feedback thread from this device's view (does not touch Telegram history). */
+    fun clearFeedbackMessagesLocally() {
+        mutableFeedbackMessages.value = emptyList()
     }
 
     private fun loadFeedbackHistory(activeClient: Client) {
