@@ -1,9 +1,9 @@
 {
-  "versionCode": 37,
-  "versionName": "2.2.33",
+  "versionCode": 38,
+  "versionName": "2.2.34",
   "apkUrl": "https://github.com/sujitbd-tech/TeleSky-2.0/releases/latest/download/TeleSky.apk",
-  "sha256": "47047bd296d64b2ae0b3b757028d6d7f6cebe006147fd05a6097819d1edd8c19",
+  "sha256": "ae3733d8f3c148ad58448d58f84da412d4a84d425698c371f8b958d828b06cf6",
   "changelog": [
-    "New: Help & Feedback in Settings sends bug reports and ideas straight to the developer as a Telegram message."
+    "The bottom navigation bar is now a floating, fully rounded pill, matching the rounded look of the rest of the app."
   ]
 }
