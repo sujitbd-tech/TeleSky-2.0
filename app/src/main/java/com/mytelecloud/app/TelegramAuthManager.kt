@@ -958,6 +958,7 @@ object TelegramAuthManager {
     private fun handleFeedbackUpdate(update: TdApi.Object) {
         if (feedbackChatId != 0L && update is TdApi.UpdateNewMessage && update.message.chatId == feedbackChatId) {
             feedbackTextOf(update.message)?.let { incoming ->
+                if (incoming.id in loadHiddenFeedbackIds()) return
                 val current = mutableFeedbackMessages.value
                 if (current.none { it.id == incoming.id }) mutableFeedbackMessages.value = current + incoming
             }
@@ -965,37 +966,37 @@ object TelegramAuthManager {
         if (feedbackUserId != 0L && update is TdApi.UpdateUserStatus && update.userId == feedbackUserId) {
             updateFeedbackPresence(update.status)
         }
-        if (feedbackChatId != 0L && update is TdApi.UpdateDeleteMessages && update.chatId == feedbackChatId && update.isPermanent) {
-            val removedIds = update.messageIds.toSet()
-            mutableFeedbackMessages.value = mutableFeedbackMessages.value.filterNot { it.id in removedIds }
-        }
+    }
+
+    private const val FEEDBACK_PREFS = "my_tele_cloud_feedback"
+    private const val FEEDBACK_HIDDEN_KEY = "hidden_message_ids"
+
+    private fun loadHiddenFeedbackIds(): Set<Long> {
+        val prefs = applicationContext?.getSharedPreferences(FEEDBACK_PREFS, Context.MODE_PRIVATE)
+        return prefs?.getStringSet(FEEDBACK_HIDDEN_KEY, emptySet())
+            ?.mapNotNull { it.toLongOrNull() }?.toSet() ?: emptySet()
+    }
+
+    private fun hideFeedbackMessageLocally(messageId: Long) {
+        val prefs = applicationContext?.getSharedPreferences(FEEDBACK_PREFS, Context.MODE_PRIVATE) ?: return
+        val updated = loadHiddenFeedbackIds().map { it.toString() }.toMutableSet().apply { add(messageId.toString()) }
+        prefs.edit().putStringSet(FEEDBACK_HIDDEN_KEY, updated).apply()
     }
 
     /**
-     * Removes one feedback-chat message. A message the user sent is revoked (deleted for both
-     * sides, same as Telegram's own "Delete for everyone"); a message the developer sent is
-     * only cleared from this device's view, since TDLib can't revoke someone else's message.
+     * Removes one message from the in-app feedback chat view only. This never calls Telegram's
+     * own delete — the message stays exactly as it is in the user's real Telegram history (and
+     * the developer's), it's only hidden from this screen, on this device, from now on.
      */
-    fun deleteFeedbackMessage(messageId: Long, fromMe: Boolean, onResult: (Boolean, String?) -> Unit) {
-        val activeClient = client
-        if (activeClient == null || feedbackChatId == 0L) {
-            onResult(false, "Not connected to Telegram yet.")
-            return
-        }
-        activeClient.send(TdApi.DeleteMessages(feedbackChatId, longArrayOf(messageId), fromMe)) { result ->
-            when (result) {
-                is TdApi.Ok -> {
-                    mutableFeedbackMessages.value = mutableFeedbackMessages.value.filterNot { it.id == messageId }
-                    onResult(true, null)
-                }
-                is TdApi.Error -> onResult(false, result.message)
-                else -> onResult(false, "Could not delete the message.")
-            }
-        }
+    fun deleteFeedbackMessage(messageId: Long, onResult: (Boolean, String?) -> Unit) {
+        hideFeedbackMessageLocally(messageId)
+        mutableFeedbackMessages.value = mutableFeedbackMessages.value.filterNot { it.id == messageId }
+        onResult(true, null)
     }
 
     /** Clears the whole feedback thread from this device's view (does not touch Telegram history). */
     fun clearFeedbackMessagesLocally() {
+        mutableFeedbackMessages.value.forEach { hideFeedbackMessageLocally(it.id) }
         mutableFeedbackMessages.value = emptyList()
     }
 
@@ -1003,7 +1004,10 @@ object TelegramAuthManager {
         activeClient.send(TdApi.GetChatHistory(feedbackChatId, 0, 0, 50, false)) { result ->
             mutableFeedbackLoading.value = false
             if (result is TdApi.Messages) {
-                val list = result.messages.filterNotNull().mapNotNull { feedbackTextOf(it) }.sortedBy { it.date }
+                val hidden = loadHiddenFeedbackIds()
+                val list = result.messages.filterNotNull().mapNotNull { feedbackTextOf(it) }
+                    .filterNot { it.id in hidden }
+                    .sortedBy { it.date }
                 mutableFeedbackMessages.value = list
             }
         }

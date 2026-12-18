@@ -110,7 +110,7 @@ internal fun FeedbackCard() {
                     FeedbackBubble(
                         message = message,
                         onDelete = {
-                            TelegramAuthManager.deleteFeedbackMessage(message.id, message.fromMe) { ok, failure ->
+                            TelegramAuthManager.deleteFeedbackMessage(message.id) { ok, failure ->
                                 if (!ok) error = failure ?: "Could not delete the message."
                             }
                         }
@@ -189,21 +189,15 @@ private fun FeedbackBubble(message: FeedbackChatMessage, onDelete: () -> Unit) {
     if (showDeleteConfirm) {
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
-            title = { Text("Delete message?") },
+            title = { Text("Remove from this chat?") },
             text = {
-                Text(
-                    if (message.fromMe) {
-                        "This deletes it for both you and the developer, just like deleting a message in Telegram."
-                    } else {
-                        "This only removes it from your view here — it won't affect the developer's copy."
-                    }
-                )
+                Text("This only hides it here, in the app. It stays exactly as it is in your real Telegram history.")
             },
             confirmButton = {
                 TextButton(onClick = {
                     showDeleteConfirm = false
                     onDelete()
-                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                }) { Text("Remove", color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = {
                 TextButton(onClick = { showDeleteConfirm = false }) { Text("Cancel") }
