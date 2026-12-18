@@ -1,9 +1,9 @@
 {
-  "versionCode": 36,
-  "versionName": "2.2.32",
+  "versionCode": 37,
+  "versionName": "2.2.33",
   "apkUrl": "https://github.com/sujitbd-tech/TeleSky-2.0/releases/latest/download/TeleSky.apk",
-  "sha256": "a2eb2103028d38a177de0cd295a467d602b1c84c47c75715e7209a6d90a01234",
+  "sha256": "47047bd296d64b2ae0b3b757028d6d7f6cebe006147fd05a6097819d1edd8c19",
   "changelog": [
-    "Fixed: the back button inside Getting Started Guide now steps back through the guide instead of opening the exit dialog."
+    "New: Help & Feedback in Settings sends bug reports and ideas straight to the developer as a Telegram message."
   ]
 }
