@@ -114,7 +114,7 @@ jobs:
             "apkUrl": "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/TeleSky.apk",
             "sha256": "$SHA256",
             "changelog": [
-              "Fixed: the back button inside Getting Started Guide now steps back through the guide instead of opening the exit dialog."
+              "New: Help & Feedback in Settings sends bug reports and ideas straight to the developer as a Telegram message."
             ]
           }
           EOF

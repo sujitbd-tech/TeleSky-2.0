@@ -926,6 +926,46 @@ object TelegramAuthManager {
         client?.send(TdApi.GetChat(chatId)) { }
     }
 
+    private const val FEEDBACK_USERNAME = "sujitsaha"
+
+    /**
+     * Sends a feedback/bug-report message as a normal Telegram DM, from the user's own
+     * account to the developer's account — no backend needed, and it shows up as a real,
+     * replyable chat in the developer's Telegram.
+     */
+    fun sendFeedback(message: String, onResult: (Boolean, String?) -> Unit) {
+        val activeClient = client
+        if (activeClient == null) {
+            onResult(false, "Not connected to Telegram yet.")
+            return
+        }
+        val trimmed = message.trim()
+        if (trimmed.isBlank()) {
+            onResult(false, "Please write a message first.")
+            return
+        }
+        activeClient.send(TdApi.SearchPublicChat(FEEDBACK_USERNAME)) { chatResult ->
+            when (chatResult) {
+                is TdApi.Chat -> {
+                    prepareChat(chatResult.id)
+                    val body = "📩 TeleSky Feedback (v${BuildConfig.VERSION_NAME} · " +
+                        "${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE})\n\n$trimmed"
+                    val content = TdApi.InputMessageText(TdApi.FormattedText(body, arrayOf()), null, false)
+                    val request = TdApi.SendMessage(chatResult.id, null, null, null, null, content)
+                    activeClient.send(request) { sendResult ->
+                        when (sendResult) {
+                            is TdApi.Message -> onResult(true, null)
+                            is TdApi.Error -> onResult(false, sendResult.message)
+                            else -> onResult(false, "Could not send the message.")
+                        }
+                    }
+                }
+                is TdApi.Error -> onResult(false, chatResult.message)
+                else -> onResult(false, "Could not find the support contact.")
+            }
+        }
+    }
+
     /** Creates a brand-new private channel for storage, used by the first-time guide. */
     fun createPrivateChannel(title: String, onResult: (TelegramChannel?, String?) -> Unit) {
         val activeClient = client

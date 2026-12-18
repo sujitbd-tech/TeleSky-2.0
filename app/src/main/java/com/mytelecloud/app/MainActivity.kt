@@ -1540,6 +1540,7 @@ private fun SecuritySettingsScreen(context: Context, activity: MainActivity, app
                 SettingsMenuRow("🎨", "Appearance", when (appearanceMode) { "System" -> "System default"; else -> "$appearanceMode mode" }) { page = "appearance" }
                 SettingsMenuRow("🔄", "App Updates", "TeleSky ${BuildConfig.VERSION_NAME}") { page = "updates" }
                 SettingsMenuRow("🧭", "Getting Started Guide", "See the welcome steps again") { onShowGuide() }
+                SettingsMenuRow("💬", "Help & Feedback", "Report a problem or send an idea") { page = "feedback" }
             }
             SettingsGroupLabel("ACCOUNT")
             SettingsGroupBox {
@@ -1577,6 +1578,7 @@ private fun SecuritySettingsScreen(context: Context, activity: MainActivity, app
             }
         }
         if (page == "updates") TeleSkyUpdaterCard()
+        if (page == "feedback") FeedbackCard()
         if (page == "backup") AutoBackupCard()
         if (page == "account") Card(
             modifier = Modifier.fillMaxWidth(),
