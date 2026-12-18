@@ -1,9 +1,10 @@
 {
-  "versionCode": 40,
-  "versionName": "2.2.36",
+  "versionCode": 41,
+  "versionName": "2.2.37",
   "apkUrl": "https://github.com/sujitbd-tech/TeleSky-2.0/releases/latest/download/TeleSky.apk",
-  "sha256": "f83fa90f53bd04ca0ba69d91e905abb74b8a24bccbdf0057528c67f8c6a48d81",
+  "sha256": "b54afdd55b1a65dab209f9a210bbc7039296aea14d2099f8836768bbbfb31040",
   "changelog": [
+    "Fixed: removing a message in Help & Feedback now only hides it in the app — it no longer deletes the real message from your Telegram history.",
     "You can now delete a message in Help & Feedback by long-pressing it — your own messages delete for both sides, like Telegram itself.",
     "Help & Feedback is now a full chat: your messages and the developer's replies both show up right here in the app, with a live Online/Offline status.",
     "The bottom navigation bar is now a floating, fully rounded pill, matching the rounded look of the rest of the app."
