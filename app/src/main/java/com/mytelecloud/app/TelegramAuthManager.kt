@@ -68,6 +68,9 @@ data class CloudDownloadTransfer(
 
 data class VideoStreamChunk(val path: String, val downloadOffset: Long, val availableBytes: Long, val complete: Boolean)
 
+/** One plain-text message in the in-app Help & Feedback chat with the developer. */
+data class FeedbackChatMessage(val id: Long, val fromMe: Boolean, val text: String, val date: Int)
+
 data class CloudUploadTransfer(
     val filePath: String,
     val fileName: String,
@@ -633,6 +636,7 @@ object TelegramAuthManager {
                 if (update is TdApi.UpdateAuthorizationState) {
                     handleAuthorizationState(context.applicationContext, update.authorizationState, apiId, apiHash)
                 }
+                handleFeedbackUpdate(update)
             },
             // A single failed callback must not throw away a working, signed-in session.
             { error -> if (mutableState.value.stage != "ready") mutableState.value = TelegramAuthUiState("error", error.message ?: "TDLib update error") },
@@ -927,13 +931,99 @@ object TelegramAuthManager {
     }
 
     private const val FEEDBACK_USERNAME = "sujitsaha"
+    @Volatile private var feedbackChatId: Long = 0L
+    @Volatile private var feedbackUserId: Long = 0L
+    private val mutableFeedbackMessages = MutableStateFlow<List<FeedbackChatMessage>>(emptyList())
+    /** The feedback/support chat with the developer, in the order they were sent. */
+    val feedbackMessages = mutableFeedbackMessages.asStateFlow()
+    private val mutableFeedbackOnline = MutableStateFlow("")
+    /** "online", "offline", or "" while unknown — the developer's live presence. */
+    val feedbackOnlineStatus = mutableFeedbackOnline.asStateFlow()
+    private val mutableFeedbackLoading = MutableStateFlow(false)
+    val feedbackLoading = mutableFeedbackLoading.asStateFlow()
+
+    private fun feedbackTextOf(message: TdApi.Message): FeedbackChatMessage? {
+        val content = message.content as? TdApi.MessageText ?: return null
+        return FeedbackChatMessage(message.id, message.isOutgoing, content.text.text, message.date)
+    }
+
+    private fun updateFeedbackPresence(status: TdApi.UserStatus?) {
+        mutableFeedbackOnline.value = when (status) {
+            is TdApi.UserStatusOnline -> "online"
+            is TdApi.UserStatusOffline -> "offline"
+            else -> ""
+        }
+    }
+
+    private fun handleFeedbackUpdate(update: TdApi.Object) {
+        if (feedbackChatId != 0L && update is TdApi.UpdateNewMessage && update.message.chatId == feedbackChatId) {
+            feedbackTextOf(update.message)?.let { incoming ->
+                val current = mutableFeedbackMessages.value
+                if (current.none { it.id == incoming.id }) mutableFeedbackMessages.value = current + incoming
+            }
+        }
+        if (feedbackUserId != 0L && update is TdApi.UpdateUserStatus && update.userId == feedbackUserId) {
+            updateFeedbackPresence(update.status)
+        }
+    }
+
+    private fun loadFeedbackHistory(activeClient: Client) {
+        activeClient.send(TdApi.GetChatHistory(feedbackChatId, 0, 0, 50, false)) { result ->
+            mutableFeedbackLoading.value = false
+            if (result is TdApi.Messages) {
+                val list = result.messages.filterNotNull().mapNotNull { feedbackTextOf(it) }.sortedBy { it.date }
+                mutableFeedbackMessages.value = list
+            }
+        }
+    }
+
+    /** Resolves (once) the developer's chat, loads recent history and starts watching presence/new messages. */
+    fun openFeedbackChat(onReady: (Boolean, String?) -> Unit) {
+        val activeClient = client
+        if (activeClient == null) {
+            onReady(false, "Not connected to Telegram yet.")
+            return
+        }
+        if (feedbackChatId != 0L) {
+            mutableFeedbackLoading.value = true
+            loadFeedbackHistory(activeClient)
+            onReady(true, null)
+            return
+        }
+        mutableFeedbackLoading.value = true
+        activeClient.send(TdApi.SearchPublicChat(FEEDBACK_USERNAME)) { chatResult ->
+            when (chatResult) {
+                is TdApi.Chat -> {
+                    feedbackChatId = chatResult.id
+                    prepareChat(feedbackChatId)
+                    val type = chatResult.type
+                    if (type is TdApi.ChatTypePrivate) {
+                        feedbackUserId = type.userId
+                        activeClient.send(TdApi.GetUser(feedbackUserId)) { userResult ->
+                            if (userResult is TdApi.User) updateFeedbackPresence(userResult.status)
+                        }
+                    }
+                    loadFeedbackHistory(activeClient)
+                    onReady(true, null)
+                }
+                is TdApi.Error -> {
+                    mutableFeedbackLoading.value = false
+                    onReady(false, chatResult.message)
+                }
+                else -> {
+                    mutableFeedbackLoading.value = false
+                    onReady(false, "Could not find the support contact.")
+                }
+            }
+        }
+    }
 
     /**
      * Sends a feedback/bug-report message as a normal Telegram DM, from the user's own
      * account to the developer's account — no backend needed, and it shows up as a real,
      * replyable chat in the developer's Telegram.
      */
-    fun sendFeedback(message: String, onResult: (Boolean, String?) -> Unit) {
+    fun sendFeedbackMessage(message: String, onResult: (Boolean, String?) -> Unit) {
         val activeClient = client
         if (activeClient == null) {
             onResult(false, "Not connected to Telegram yet.")
@@ -944,24 +1034,24 @@ object TelegramAuthManager {
             onResult(false, "Please write a message first.")
             return
         }
-        activeClient.send(TdApi.SearchPublicChat(FEEDBACK_USERNAME)) { chatResult ->
-            when (chatResult) {
-                is TdApi.Chat -> {
-                    prepareChat(chatResult.id)
-                    val body = "📩 TeleSky Feedback (v${BuildConfig.VERSION_NAME} · " +
-                        "${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE})\n\n$trimmed"
-                    val content = TdApi.InputMessageText(TdApi.FormattedText(body, arrayOf()), null, false)
-                    val request = TdApi.SendMessage(chatResult.id, null, null, null, null, content)
-                    activeClient.send(request) { sendResult ->
-                        when (sendResult) {
-                            is TdApi.Message -> onResult(true, null)
-                            is TdApi.Error -> onResult(false, sendResult.message)
-                            else -> onResult(false, "Could not send the message.")
-                        }
-                    }
-                }
-                is TdApi.Error -> onResult(false, chatResult.message)
-                else -> onResult(false, "Could not find the support contact.")
+        if (feedbackChatId == 0L) {
+            openFeedbackChat { ok, error ->
+                if (ok) sendFeedbackMessage(message, onResult) else onResult(false, error)
+            }
+            return
+        }
+        val firstMessage = mutableFeedbackMessages.value.isEmpty()
+        val body = if (firstMessage) {
+            "📩 TeleSky Feedback (v${BuildConfig.VERSION_NAME} · " +
+                "${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE})\n\n$trimmed"
+        } else trimmed
+        val content = TdApi.InputMessageText(TdApi.FormattedText(body, arrayOf()), null, false)
+        val request = TdApi.SendMessage(feedbackChatId, null, null, null, null, content)
+        activeClient.send(request) { sendResult ->
+            when (sendResult) {
+                is TdApi.Message -> onResult(true, null)
+                is TdApi.Error -> onResult(false, sendResult.message)
+                else -> onResult(false, "Could not send the message.")
             }
         }
     }

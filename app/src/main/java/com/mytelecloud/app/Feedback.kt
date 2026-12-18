@@ -1,95 +1,173 @@
 package com.mytelecloud.app
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 private val FeedbackAccent = Color(0xFF6F93FF)
 
-/** Lets someone send a bug report or suggestion straight to the developer's Telegram as a DM. */
+/**
+ * An in-app chat with the developer: the first message explains the issue, and from then
+ * on it behaves like a normal two-way conversation, including the developer's live
+ * online/offline presence.
+ */
 @Composable
 internal fun FeedbackCard() {
-    var message by remember { mutableStateOf("") }
+    val messages by TelegramAuthManager.feedbackMessages.collectAsState()
+    val presence by TelegramAuthManager.feedbackOnlineStatus.collectAsState()
+    val loading by TelegramAuthManager.feedbackLoading.collectAsState()
+    var draft by remember { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
-    var resultMessage by remember { mutableStateOf("") }
-    var sentOk by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+    val listState = rememberLazyListState()
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    LaunchedEffect(Unit) {
+        TelegramAuthManager.openFeedbackChat { _, failure -> if (failure != null) error = failure }
+    }
+    LaunchedEffect(messages.size) {
+        if (messages.isNotEmpty()) listState.animateScrollToItem(messages.size - 1)
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 420.dp)
     ) {
-        Column(Modifier.fillMaxWidth().padding(18.dp)) {
-            Text("HELP & FEEDBACK", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
-            Spacer(Modifier.height(6.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("HELP & FEEDBACK", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    when (presence) {
+                        "online" -> "● Online"
+                        "offline" -> "Offline"
+                        else -> "Chat with the developer"
+                    },
+                    color = if (presence == "online") Color(0xFF7BE0A8) else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 12.sp
+                )
+            }
+            if (loading) CircularProgressIndicator(modifier = Modifier.height(18.dp), color = FeedbackAccent)
+        }
+        Spacer(Modifier.height(12.dp))
+
+        if (messages.isEmpty() && !loading) {
             Text(
-                "Found a bug, or have an idea? Send it directly — it arrives as a normal Telegram message, and you can get a reply there.",
+                "Describe a bug or share an idea below — it sends as a normal Telegram message, and replies show up right here.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.5.sp, lineHeight = 17.sp
             )
-            Spacer(Modifier.height(14.dp))
-            if (sentOk) {
-                Text("✓ Sent! Check your Telegram chats for a reply.", color = Color(0xFF7BE0A8), fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
-            } else {
-                OutlinedTextField(
-                    value = message,
-                    onValueChange = { message = it; resultMessage = "" },
-                    enabled = !sending,
-                    placeholder = { Text("Describe the problem or your idea…") },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 96.dp)
-                )
-                if (resultMessage.isNotBlank()) {
-                    Spacer(Modifier.height(6.dp))
-                    Text(resultMessage, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
-                }
-                Spacer(Modifier.height(12.dp))
-                Button(
-                    enabled = !sending && message.isNotBlank(),
-                    onClick = {
-                        sending = true
-                        resultMessage = ""
-                        TelegramAuthManager.sendFeedback(message) { ok, error ->
-                            sending = false
-                            if (ok) {
-                                sentOk = true
-                                message = ""
-                            } else {
-                                resultMessage = error ?: "Could not send. Please try again."
-                            }
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = FeedbackAccent, contentColor = Color.White)
-                ) {
-                    if (sending) {
-                        CircularProgressIndicator(color = Color.White, modifier = Modifier.height(18.dp))
-                    } else {
-                        Text("Send", fontWeight = FontWeight.Bold)
-                    }
+            Spacer(Modifier.height(12.dp))
+        } else {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(messages, key = { it.id }) { message ->
+                    FeedbackBubble(message)
                 }
             }
+            Spacer(Modifier.height(10.dp))
+        }
+
+        if (error.isNotBlank()) {
+            Text(error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+            Spacer(Modifier.height(6.dp))
+        }
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = draft,
+                onValueChange = { draft = it; error = "" },
+                enabled = !sending,
+                placeholder = { Text(if (messages.isEmpty()) "Describe the problem or your idea…" else "Message…") },
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(Modifier.width(8.dp))
+            IconButton(
+                enabled = !sending && draft.isNotBlank(),
+                onClick = {
+                    val text = draft
+                    sending = true
+                    error = ""
+                    TelegramAuthManager.sendFeedbackMessage(text) { ok, failure ->
+                        sending = false
+                        if (ok) draft = "" else error = failure ?: "Could not send. Please try again."
+                    }
+                }
+            ) {
+                if (sending) {
+                    CircularProgressIndicator(modifier = Modifier.height(20.dp), color = FeedbackAccent)
+                } else {
+                    Icon(Icons.Default.Send, contentDescription = "Send", tint = FeedbackAccent)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FeedbackBubble(message: FeedbackChatMessage) {
+    val bubbleColor = if (message.fromMe) FeedbackAccent else MaterialTheme.colorScheme.surfaceVariant
+    val textColor = if (message.fromMe) Color.White else MaterialTheme.colorScheme.onSurface
+    val alignment = if (message.fromMe) Alignment.CenterEnd else Alignment.CenterStart
+    val shape = if (message.fromMe) {
+        RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 16.dp, bottomEnd = 4.dp)
+    } else {
+        RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 4.dp, bottomEnd = 16.dp)
+    }
+    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = alignment) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 260.dp)
+                .background(bubbleColor, shape)
+                .padding(horizontal = 14.dp, vertical = 10.dp)
+        ) {
+            Text(message.text, color = textColor, fontSize = 13.5.sp, lineHeight = 18.sp)
+            Spacer(Modifier.height(3.dp))
+            Text(
+                SimpleDateFormat("hh:mm a", Locale.getDefault()).format(Date(message.date * 1000L)),
+                color = textColor.copy(alpha = 0.65f), fontSize = 10.sp, fontWeight = FontWeight.Normal
+            )
         }
     }
 }
