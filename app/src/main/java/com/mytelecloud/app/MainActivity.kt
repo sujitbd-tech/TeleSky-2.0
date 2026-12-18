@@ -3714,21 +3714,31 @@ private fun BottomNavigationBar(
     selectedTab: String,
     onSelect: (String) -> Unit
 ) {
-    Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 8.dp) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(top = 8.dp, bottom = 8.dp)
-                .padding(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.SpaceAround,
-            verticalAlignment = Alignment.CenterVertically
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+    ) {
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(30.dp),
+            shadowElevation = 10.dp,
+            modifier = Modifier.fillMaxWidth()
         ) {
-            BottomNavItem("Home", Icons.Default.Home, selectedTab == "Home") { onSelect("Home") }
-            BottomNavItem("Overview", Icons.Default.PieChart, selectedTab == "Overview") { onSelect("Overview") }
-            BottomNavItem("Files", Icons.Default.Folder, selectedTab == "Files") { onSelect("Files") }
-            BottomNavItem("Transfers", Icons.Default.SwapVert, selectedTab == "Transfers") { onSelect("Transfers") }
-            BottomNavItem("Settings", Icons.Default.Settings, selectedTab == "Settings") { onSelect("Settings") }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 10.dp, horizontal = 10.dp),
+                horizontalArrangement = Arrangement.SpaceAround,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                BottomNavItem("Home", Icons.Default.Home, selectedTab == "Home") { onSelect("Home") }
+                BottomNavItem("Overview", Icons.Default.PieChart, selectedTab == "Overview") { onSelect("Overview") }
+                BottomNavItem("Files", Icons.Default.Folder, selectedTab == "Files") { onSelect("Files") }
+                BottomNavItem("Transfers", Icons.Default.SwapVert, selectedTab == "Transfers") { onSelect("Transfers") }
+                BottomNavItem("Settings", Icons.Default.Settings, selectedTab == "Settings") { onSelect("Settings") }
+            }
         }
     }
 }
