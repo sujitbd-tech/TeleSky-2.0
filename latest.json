@@ -1,9 +1,10 @@
 {
-  "versionCode": 38,
-  "versionName": "2.2.34",
+  "versionCode": 39,
+  "versionName": "2.2.35",
   "apkUrl": "https://github.com/sujitbd-tech/TeleSky-2.0/releases/latest/download/TeleSky.apk",
-  "sha256": "ae3733d8f3c148ad58448d58f84da412d4a84d425698c371f8b958d828b06cf6",
+  "sha256": "2fe51a43f280c3ea4465423904df1844bcf9eb02ca01d23a4616712db290b079",
   "changelog": [
+    "Help & Feedback is now a full chat: your messages and the developer's replies both show up right here in the app, with a live Online/Offline status.",
     "The bottom navigation bar is now a floating, fully rounded pill, matching the rounded look of the rest of the app."
   ]
 }
