@@ -1517,7 +1517,13 @@ private fun SecuritySettingsScreen(context: Context, activity: MainActivity, app
 
     Column(
         modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
-            .verticalScroll(rememberScrollState()).padding(start = 20.dp, top = 20.dp, end = 20.dp, bottom = 120.dp)
+            .verticalScroll(rememberScrollState())
+            .padding(
+                start = 20.dp,
+                top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 20.dp,
+                end = 20.dp,
+                bottom = 120.dp
+            )
     ) {
         if (page.isEmpty()) {
             Text("Settings", color = MaterialTheme.colorScheme.onSurface, fontSize = 28.sp, fontWeight = FontWeight.Bold)
@@ -3347,7 +3353,13 @@ private fun TransfersPlaceholderScreen() {
     }
 
     Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .padding(
+                start = 20.dp,
+                top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 20.dp,
+                end = 20.dp,
+                bottom = 20.dp
+            ),
     ) {
         Text("Transfers", color = MaterialTheme.colorScheme.onSurface, fontSize = 27.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(6.dp))
