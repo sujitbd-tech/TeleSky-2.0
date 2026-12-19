@@ -56,7 +56,9 @@ import androidx.media3.session.SessionToken
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
@@ -1340,6 +1342,25 @@ private fun TeleSkyHomeScreen(
                         Spacer(Modifier.height(8.dp))
                         Text("Password hint: ${authState.passwordHint}", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                    if (authState.stage == "qr" && authState.qrLoginLink.isNotBlank()) {
+                        Spacer(Modifier.height(14.dp))
+                        val qrBitmap = remember(authState.qrLoginLink) { generateQrCodeBitmap(authState.qrLoginLink, 640) }
+                        if (qrBitmap != null) {
+                            Image(
+                                bitmap = qrBitmap.asImageBitmap(),
+                                contentDescription = "Telegram login QR code",
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp)
+                            )
+                        } else {
+                            CircularProgressIndicator(modifier = Modifier.padding(24.dp))
+                        }
+                    }
+                    if (authState.stage == "phone") {
+                        Spacer(Modifier.height(10.dp))
+                        TextButton(onClick = { TelegramAuthManager.requestQrCodeLogin() }) {
+                            Text("Login with QR code instead")
+                        }
+                    }
                     if (needsInput) {
                         Spacer(Modifier.height(12.dp))
                         OutlinedTextField(
@@ -1387,13 +1408,14 @@ private fun TeleSkyHomeScreen(
                         "phone" -> "Send code"
                         "code" -> "Verify code"
                         "password" -> "Verify password"
+                        "qr" -> "Waiting for scan…"
                         else -> "Please wait"
                     })
                 }
             },
             dismissButton = {
                 TextButton(onClick = {
-                    if (authState.stage == "code" || authState.stage == "password") {
+                    if (authState.stage == "code" || authState.stage == "password" || authState.stage == "qr") {
                         loginInput = ""
                         TelegramAuthManager.cancelPendingLogin()
                     } else {
@@ -1404,6 +1426,7 @@ private fun TeleSkyHomeScreen(
                         when (authState.stage) {
                             "ready" -> "Done"
                             "code", "password" -> "Back"
+                            "qr" -> "Use phone number"
                             else -> "Close"
                         }
                     )
@@ -1535,6 +1558,7 @@ private fun SecuritySettingsScreen(context: Context, activity: MainActivity, app
                 val backupOn = AutoBackup.enabled(context)
                 SettingsMenuRow("📤", "Auto Backup", if (backupOn) "On • " + AutoBackup.status(context).ifBlank { "Waiting for new photos" } else "Off") { page = "backup" }
                 SettingsMenuRow("💾", "Backup & Restore", "Save or restore your file index") { page = "restore" }
+                SettingsMenuRow("🧬", "Duplicate Finder", "Find and remove duplicate files") { page = "duplicates" }
             }
             SettingsGroupLabel("SECURITY")
             SettingsGroupBox {
@@ -1585,6 +1609,7 @@ private fun SecuritySettingsScreen(context: Context, activity: MainActivity, app
         }
         if (page == "updates") TeleSkyUpdaterCard()
         if (page == "feedback") FeedbackCard()
+        if (page == "duplicates") DuplicateFinderCard()
         if (page == "backup") AutoBackupCard()
         if (page == "account") Card(
             modifier = Modifier.fillMaxWidth(),
@@ -1892,6 +1917,7 @@ private fun FilesBrowserScreen(
     val files by TelegramAuthManager.cloudFiles.collectAsState()
     val message by TelegramAuthManager.filesMessage.collectAsState()
     val transfers by TelegramAuthManager.downloadTransfers.collectAsState()
+    LaunchedEffect(Unit) { TelegramAuthManager.ensureFileRenamesLoaded() }
     val filesListState = rememberLazyListState()
     var filesRefreshing by remember { mutableStateOf(false) }
     val refreshFiles: () -> Unit = {
@@ -2366,6 +2392,8 @@ private fun CloudFileCard(
     val context = LocalContext.current
     val transfers by TelegramAuthManager.downloadTransfers.collectAsState()
     val previewPaths by TelegramAuthManager.imagePreviewPaths.collectAsState()
+    val fileRenames by TelegramAuthManager.fileRenames.collectAsState()
+    val displayName = fileRenames[item.messageId] ?: item.name
     var viewerItem by remember(item.id) { mutableStateOf(item) }
     val thumbnailPath = previewPaths[item.previewFileId]
     val viewerThumbnailPath = previewPaths[viewerItem.previewFileId]
@@ -2426,6 +2454,8 @@ private fun CloudFileCard(
     var showDeleteConfirmation by remember(item.id) { mutableStateOf(false) }
     val iconSize = when (viewMode) { "Medium Icons" -> 34.dp; "Small Icons" -> 22.dp; else -> 28.dp }
     var showFileDetails by remember(item.id) { mutableStateOf(false) }
+    var showRenameDialog by remember(item.id) { mutableStateOf(false) }
+    var renameDraft by remember(item.id) { mutableStateOf("") }
     LaunchedEffect(showDetailsRequest) { if (showDetailsRequest) { showFileDetails = true; onDetailsRequestHandled() } }
     var showImagePreview by remember(item.id) { mutableStateOf(false) }
     // Prefetch the photos around the one being viewed so swiping is instant.
@@ -2452,6 +2482,22 @@ private fun CloudFileCard(
         }
     }
     var mediaPreviewUri by remember(item.id) { mutableStateOf<Uri?>(null) }
+    var pdfPreviewUri by remember(item.id) { mutableStateOf<Uri?>(null) }
+    val isPdfFile = item.type == "Documents" && item.name.endsWith(".pdf", ignoreCase = true)
+    fun handleOpenClick() {
+        when {
+            item.type == "Videos" || item.type == "Audio" -> {
+                mediaPreviewUri = findDownloadedCloudFileUri(context, item.name, item.type)
+                if (mediaPreviewUri == null) android.widget.Toast.makeText(context, "Downloaded copy not found. Please download the file again.", android.widget.Toast.LENGTH_LONG).show()
+            }
+            isPdfFile -> {
+                val uri = findDownloadedCloudFileUri(context, item.name, item.type)
+                if (uri == null) android.widget.Toast.makeText(context, "Downloaded copy not found. Please download the file again.", android.widget.Toast.LENGTH_LONG).show()
+                else pdfPreviewUri = uri
+            }
+            else -> onOpen()
+        }
+    }
     var audioPreparing by remember(item.id) { mutableStateOf(false) }
     fun playAudioFromTelegram() {
         if (audioPreparing) return
@@ -2513,7 +2559,7 @@ private fun CloudFileCard(
                         else -> Icons.Default.Description
                     }, contentDescription = null, tint = CloudGreen, modifier = Modifier.size(iconSize))
                 }
-                Text(item.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 2)
+                Text(displayName, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 2)
                 Text("${item.type} • ${formatCloudFileSize(item.sizeBytes)}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
                 if (item.type == "Audio" && !selectionMode) {
                     TextButton(onClick = { playAudioFromTelegram() }, enabled = !audioPreparing) {
@@ -2539,7 +2585,7 @@ private fun CloudFileCard(
                         TextButton(
                             modifier = Modifier.fillMaxWidth(),
                             contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp),
-                            onClick = { if (item.type == "Videos" || item.type == "Audio") { mediaPreviewUri = findDownloadedCloudFileUri(context, item.name, item.type); if (mediaPreviewUri == null) android.widget.Toast.makeText(context, "Downloaded copy not found. Please download the file again.", android.widget.Toast.LENGTH_LONG).show() } else onOpen() }
+                            onClick = { handleOpenClick() }
                         ) { Text("Open", maxLines = 1, softWrap = false) }
                         TextButton(
                             modifier = Modifier.fillMaxWidth(),
@@ -2572,7 +2618,7 @@ private fun CloudFileCard(
                     }, contentDescription = null, tint = CloudGreen, modifier = Modifier.size(iconSize))
                 }
                 Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                    Text(item.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1)
+                    Text(displayName, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1)
                     Text("${item.type} • ${formatCloudFileSize(item.sizeBytes)}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
                     if (viewMode == "Details") Text(SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(Date(item.dateSeconds * 1000L)), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
                     if (transfer != null) Text(transfer.status, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, maxLines = 1)
@@ -2604,7 +2650,7 @@ private fun CloudFileCard(
                         TextButton(
                             modifier = Modifier.fillMaxWidth(),
                             contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp),
-                            onClick = { if (item.type == "Videos" || item.type == "Audio") { mediaPreviewUri = findDownloadedCloudFileUri(context, item.name, item.type); if (mediaPreviewUri == null) android.widget.Toast.makeText(context, "Downloaded copy not found. Please download the file again.", android.widget.Toast.LENGTH_LONG).show() } else onOpen() }
+                            onClick = { handleOpenClick() }
                         ) { Text("Open", fontSize = 10.sp, maxLines = 1, softWrap = false) }
                         TextButton(
                             modifier = Modifier.fillMaxWidth(),
@@ -2992,7 +3038,7 @@ private fun CloudFileCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(item.name, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.weight(1f))
+                    Text(displayName, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.weight(1f))
                     IconButton(onClick = { closeMediaPlayer() }) {
                         Icon(Icons.Default.Close, contentDescription = "Close player and stop playback", tint = Color.White)
                     }
@@ -3150,6 +3196,13 @@ private fun CloudFileCard(
             }
         }
     }
+    if (pdfPreviewUri != null) {
+        PdfViewerOverlay(
+            uri = pdfPreviewUri!!,
+            title = displayName,
+            onDismiss = { pdfPreviewUri = null }
+        )
+    }
     if (showFileDetails) {
         val fileExtension = item.name.substringAfterLast('.', "").uppercase(Locale.ROOT).ifBlank { "Unknown" }
         val mimeType = MimeTypeMap.getSingleton()
@@ -3159,7 +3212,17 @@ private fun CloudFileCard(
             title = { Text("File Details") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(item.name, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(displayName, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                            if (displayName != item.name) {
+                                Text("Originally \"${item.name}\"", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                            }
+                        }
+                        IconButton(onClick = { renameDraft = displayName; showRenameDialog = true }, modifier = Modifier.size(28.dp)) {
+                            Icon(Icons.Default.Edit, contentDescription = "Rename", tint = CloudGreen, modifier = Modifier.size(18.dp))
+                        }
+                    }
                     Spacer(Modifier.height(2.dp))
                     Text("File type", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                     Text(item.type, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium)
@@ -3187,6 +3250,44 @@ private fun CloudFileCard(
                         Text("Download")
                     }
                     TextButton(onClick = { showFileDetails = false }) { Text("Close") }
+                }
+            }
+        )
+    }
+    if (showRenameDialog) {
+        AlertDialog(
+            onDismissRequest = { showRenameDialog = false },
+            title = { Text("Rename") },
+            text = {
+                Column {
+                    Text(
+                        "This only changes the name shown in TeleSky — the file itself in your Telegram channel keeps its original name.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = renameDraft,
+                        onValueChange = { renameDraft = it },
+                        singleLine = true,
+                        label = { Text("Display name") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (displayName != item.name) {
+                        TextButton(onClick = {
+                            TelegramAuthManager.setFileDisplayName(item.messageId, "")
+                            renameDraft = item.name
+                            showRenameDialog = false
+                        }) { Text("Reset") }
+                    }
+                    TextButton(onClick = {
+                        TelegramAuthManager.setFileDisplayName(item.messageId, renameDraft)
+                        showRenameDialog = false
+                    }) { Text("Save") }
+                    TextButton(onClick = { showRenameDialog = false }) { Text("Cancel") }
                 }
             }
         )
@@ -3316,7 +3417,7 @@ private fun findDownloadedAudioPlaylist(context: Context): List<Pair<String, Uri
     return result
 }
 
-private fun formatCloudFileSize(bytes: Long): String {
+internal fun formatCloudFileSize(bytes: Long): String {
     if (bytes < 1024) return "$bytes B"
     if (bytes < 1024 * 1024) return "${bytes / 1024} KB"
     if (bytes < 1024L * 1024L * 1024L) return String.format(Locale.getDefault(), "%.1f MB", bytes / (1024.0 * 1024.0))

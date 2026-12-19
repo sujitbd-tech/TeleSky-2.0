@@ -44,7 +44,8 @@ data class TelegramAuthUiState(
     val nextDeliveryHint: String = "",
     val resendAfterSeconds: Int = 0,
     val profileName: String = "",
-    val profileId: Long = 0L
+    val profileId: Long = 0L,
+    val qrLoginLink: String = ""
 )
 
 data class CloudFileItem(
@@ -788,6 +789,12 @@ object TelegramAuthManager {
             }
             is TdApi.AuthorizationStateWaitPhoneNumber ->
                 mutableState.value = TelegramAuthUiState("phone", "Enter your Telegram phone number with country code.")
+            is TdApi.AuthorizationStateWaitOtherDeviceConfirmation ->
+                mutableState.value = TelegramAuthUiState(
+                    stage = "qr",
+                    message = "Open Telegram on your phone → Settings → Devices → Link Desktop Device, then scan this QR code.",
+                    qrLoginLink = auth.link
+                )
             is TdApi.AuthorizationStateWaitCode -> {
                 val info = auth.codeInfo
                 fun describeDelivery(type: TdApi.AuthenticationCodeType?): String {
@@ -965,6 +972,38 @@ object TelegramAuthManager {
         }
         if (feedbackUserId != 0L && update is TdApi.UpdateUserStatus && update.userId == feedbackUserId) {
             updateFeedbackPresence(update.status)
+        }
+    }
+
+    private const val FILE_RENAME_PREFS = "my_tele_cloud_renames"
+    private val mutableFileRenames = MutableStateFlow<Map<Long, String>>(emptyMap())
+    /** messageId -> the display name the user gave it. Purely cosmetic: the underlying
+     *  Telegram document and any already-downloaded copy keep their original file name. */
+    val fileRenames = mutableFileRenames.asStateFlow()
+    @Volatile private var fileRenamesLoaded = false
+
+    /** Loads the saved renames from disk once per process. Safe to call repeatedly. */
+    fun ensureFileRenamesLoaded() {
+        if (fileRenamesLoaded) return
+        fileRenamesLoaded = true
+        val prefs = applicationContext?.getSharedPreferences(FILE_RENAME_PREFS, Context.MODE_PRIVATE) ?: return
+        mutableFileRenames.value = prefs.all.entries.mapNotNull { (key, value) ->
+            val messageId = key.toLongOrNull() ?: return@mapNotNull null
+            val name = value as? String ?: return@mapNotNull null
+            messageId to name
+        }.toMap()
+    }
+
+    /** Gives a file a custom display name, or clears it back to the original when [newName] is blank. */
+    fun setFileDisplayName(messageId: Long, newName: String) {
+        val trimmed = newName.trim()
+        val prefs = applicationContext?.getSharedPreferences(FILE_RENAME_PREFS, Context.MODE_PRIVATE) ?: return
+        if (trimmed.isBlank()) {
+            prefs.edit().remove(messageId.toString()).apply()
+            mutableFileRenames.value = mutableFileRenames.value - messageId
+        } else {
+            prefs.edit().putString(messageId.toString(), trimmed).apply()
+            mutableFileRenames.value = mutableFileRenames.value + (messageId to trimmed)
         }
     }
 
@@ -2021,6 +2060,22 @@ object TelegramAuthManager {
                     mutableState.value = TelegramAuthUiState("phone", result.message)
                 }
             }
+        }
+    }
+
+    fun requestQrCodeLogin() {
+        val activeClient = client
+        if (activeClient == null) {
+            mutableState.value = TelegramAuthUiState("phone", "Telegram is still connecting. Please wait and try once.")
+            return
+        }
+        mutableState.value = TelegramAuthUiState("connecting", "Requesting a QR code from Telegram…")
+        activeClient.send(TdApi.RequestQrCodeAuthentication(LongArray(0))) { result ->
+            if (result is TdApi.Error) {
+                mutableState.value = TelegramAuthUiState("phone", result.message)
+            }
+            // On success, handleAuthorizationState receives AuthorizationStateWaitOtherDeviceConfirmation
+            // (with the QR link) via the normal TdApi.UpdateAuthorizationState flow.
         }
     }
 

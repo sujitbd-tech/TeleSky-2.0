@@ -114,6 +114,10 @@ jobs:
             "apkUrl": "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/TeleSky.apk",
             "sha256": "$SHA256",
             "changelog": [
+              "New: Duplicate Finder (in Settings) scans your storage for duplicate files and lets you delete the extra copies in one tap.",
+              "New: PDF and document files can now be opened and viewed right inside the app, no external app needed.",
+              "New: Login to Telegram with a QR code — open Telegram on your phone, go to Settings > Devices > Link Desktop Device, and scan the code shown in TeleSky.",
+              "New: you can now rename any file or folder's display name inside TeleSky (from File Details) without changing the real file in your Telegram channel.",
               "Fixed: the Settings and Transfers titles no longer overlap your phone's status bar icons.",
               "Fixed: removing a message in Help & Feedback now only hides it in the app — it no longer deletes the real message from your Telegram history.",
               "You can now delete a message in Help & Feedback by long-pressing it — your own messages delete for both sides, like Telegram itself.",
