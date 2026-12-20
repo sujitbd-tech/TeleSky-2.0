@@ -114,6 +114,7 @@ jobs:
             "apkUrl": "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/TeleSky.apk",
             "sha256": "$SHA256",
             "changelog": [
+              "Duplicate Finder now shows a photo thumbnail (or a file-type icon) next to each copy, so it's easy to tell which copy is which before deleting.",
               "New: Duplicate Finder (in Settings) scans your storage for duplicate files and lets you delete the extra copies in one tap.",
               "New: PDF and document files can now be opened and viewed right inside the app, no external app needed.",
               "New: Login to Telegram with a QR code — open Telegram on your phone, go to Settings > Devices > Link Desktop Device, and scan the code shown in TeleSky.",
