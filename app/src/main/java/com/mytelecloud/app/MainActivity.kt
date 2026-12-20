@@ -1617,7 +1617,6 @@ private fun SecuritySettingsScreen(context: Context, activity: MainActivity, app
                 val backupOn = AutoBackup.enabled(context)
                 SettingsMenuRow("📤", "Auto Backup", if (backupOn) "On • " + AutoBackup.status(context).ifBlank { "Waiting for new photos" } else "Off") { page = "backup" }
                 SettingsMenuRow("💾", "Backup & Restore", "Save or restore your file index") { page = "restore" }
-                SettingsMenuRow("🧬", "Duplicate Finder", "Find and remove duplicate files") { page = "duplicates" }
             }
             SettingsGroupLabel("SECURITY")
             SettingsGroupBox {
@@ -1668,7 +1667,6 @@ private fun SecuritySettingsScreen(context: Context, activity: MainActivity, app
         }
         if (page == "updates") TeleSkyUpdaterCard()
         if (page == "feedback") FeedbackCard()
-        if (page == "duplicates") DuplicateFinderCard()
         if (page == "backup") AutoBackupCard()
         if (page == "account") Card(
             modifier = Modifier.fillMaxWidth(),
