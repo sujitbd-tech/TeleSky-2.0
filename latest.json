@@ -1,9 +1,10 @@
 {
-  "versionCode": 43,
-  "versionName": "2.2.39",
+  "versionCode": 44,
+  "versionName": "2.2.40",
   "apkUrl": "https://github.com/sujitbd-tech/TeleSky-2.0/releases/latest/download/TeleSky.apk",
-  "sha256": "e847a9568d363cc305680fbad3054a69c75944fb4145f65c70efbb8206413095",
+  "sha256": "d587fcfa87dbcdedee07ec832cfbf161693b2f2f011929404bca06b9aeeda011",
   "changelog": [
+    "Duplicate Finder now shows a photo thumbnail (or a file-type icon) next to each copy, so it's easy to tell which copy is which before deleting.",
     "New: Duplicate Finder (in Settings) scans your storage for duplicate files and lets you delete the extra copies in one tap.",
     "New: PDF and document files can now be opened and viewed right inside the app, no external app needed.",
     "New: Login to Telegram with a QR code — open Telegram on your phone, go to Settings > Devices > Link Desktop Device, and scan the code shown in TeleSky.",
