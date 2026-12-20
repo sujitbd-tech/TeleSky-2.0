@@ -1,9 +1,10 @@
 {
-  "versionCode": 44,
-  "versionName": "2.2.40",
+  "versionCode": 45,
+  "versionName": "2.2.41",
   "apkUrl": "https://github.com/sujitbd-tech/TeleSky-2.0/releases/latest/download/TeleSky.apk",
-  "sha256": "d587fcfa87dbcdedee07ec832cfbf161693b2f2f011929404bca06b9aeeda011",
+  "sha256": "e1edb59557361d8f96002a6438d02b62d9f58307b30aa00d972e4ec25a44d8f7",
   "changelog": [
+    "Redesigned the Overview tab: a donut-chart storage summary plus a quick category selector to jump straight to Photos, Videos, Audio, Documents, Archives or Other files.",
     "Duplicate Finder now shows a photo thumbnail (or a file-type icon) next to each copy, so it's easy to tell which copy is which before deleting.",
     "New: Duplicate Finder (in Settings) scans your storage for duplicate files and lets you delete the extra copies in one tap.",
     "New: PDF and document files can now be opened and viewed right inside the app, no external app needed.",
