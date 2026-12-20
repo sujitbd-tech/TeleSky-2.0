@@ -92,6 +92,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -99,6 +100,10 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -688,58 +693,112 @@ private fun TeleSkyHomeScreen(
                 Text("Overview", color = MaterialTheme.colorScheme.onSurface, fontSize = 25.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(18.dp))
                             val totalLibraryBytes = cloudFiles.sumOf { it.sizeBytes.coerceAtLeast(0L) }
+                            val overviewCategories = listOf(
+                                Triple("Photos", CloudGreen, cloudFiles.filter { it.type == "Photos" }),
+                                Triple("Videos", Color(0xFF34D399), cloudFiles.filter { it.type == "Videos" }),
+                                Triple("Audio", Color(0xFFF4B740), cloudFiles.filter { it.type == "Audio" }),
+                                Triple("Documents", Color(0xFFC084FC), cloudFiles.filter { it.type == "Documents" }),
+                                Triple("Archives", Color(0xFFFF8A65), cloudFiles.filter { it.type == "Archives" }),
+                                Triple("Other files", Color(0xFF8FA39B), cloudFiles.filter { it.type == "Other files" })
+                            )
+                            // Hero card: a donut ring breakdown of storage by category, with a legend.
                             Card(
                                 modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(18.dp),
+                                shape = RoundedCornerShape(24.dp),
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                             ) {
-                                Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text("Storage Overview", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-                                            Text("${cloudFiles.size} files", color = MaterialTheme.colorScheme.onSurface, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(22.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(modifier = Modifier.size(104.dp), contentAlignment = Alignment.Center) {
+                                        Canvas(modifier = Modifier.fillMaxSize()) {
+                                            val strokePx = 15.dp.toPx()
+                                            val diameter = size.minDimension - strokePx
+                                            val topLeft = Offset((size.width - diameter) / 2f, (size.height - diameter) / 2f)
+                                            val arcSize = Size(diameter, diameter)
+                                            var startAngle = -90f
+                                            if (totalLibraryBytes > 0L) {
+                                                overviewCategories.forEach { (_, color, items) ->
+                                                    val bytes = items.sumOf { it.sizeBytes.coerceAtLeast(0L) }
+                                                    val sweep = 360f * (bytes.toFloat() / totalLibraryBytes.toFloat())
+                                                    if (sweep > 0.5f) {
+                                                        drawArc(
+                                                            color = color,
+                                                            startAngle = startAngle,
+                                                            sweepAngle = sweep,
+                                                            useCenter = false,
+                                                            topLeft = topLeft,
+                                                            size = arcSize,
+                                                            style = Stroke(width = strokePx, cap = StrokeCap.Butt)
+                                                        )
+                                                        startAngle += sweep
+                                                    }
+                                                }
+                                            }
                                         }
-                                        Column(horizontalAlignment = Alignment.End) {
-                                            Text("Indexed size", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-                                            Text(
-                                                if (totalLibraryBytes > 0L) formatCloudFileSize(totalLibraryBytes) else "—",
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                                fontSize = 17.sp,
-                                                fontWeight = FontWeight.SemiBold
-                                            )
+                                    }
+                                    Spacer(Modifier.width(18.dp))
+                                    Column {
+                                        Text(
+                                            if (totalLibraryBytes > 0L) formatCloudFileSize(totalLibraryBytes) else "—",
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            fontSize = 22.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            "used across ${cloudFiles.size} files",
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            fontSize = 12.sp
+                                        )
+                                        Spacer(Modifier.height(6.dp))
+                                        overviewCategories.filter { (_, _, items) -> items.isNotEmpty() }.take(3).forEach { (label, color, items) ->
+                                            val bytes = items.sumOf { it.sizeBytes.coerceAtLeast(0L) }
+                                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
+                                                Box(modifier = Modifier.size(7.dp).background(color, CircleShape))
+                                                Spacer(Modifier.width(6.dp))
+                                                Text(
+                                                    "$label ${formatCloudFileSize(bytes)}",
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    fontSize = 11.sp
+                                                )
+                                            }
                                         }
-                                    }
-                                    Spacer(Modifier.height(14.dp))
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        StorageOverviewStat("Photos", cloudFiles.count { it.type == "Photos" }, cloudFiles.filter { it.type == "Photos" }.sumOf { it.sizeBytes.coerceAtLeast(0L) }, totalLibraryBytes, Modifier.weight(1f)) { selectedFilesCategory = "Photos"; selectedTab = "Files" }
-                                        StorageOverviewStat("Videos", cloudFiles.count { it.type == "Videos" }, cloudFiles.filter { it.type == "Videos" }.sumOf { it.sizeBytes.coerceAtLeast(0L) }, totalLibraryBytes, Modifier.weight(1f)) { selectedFilesCategory = "Videos"; selectedTab = "Files" }
-                                    }
-                                    Spacer(Modifier.height(8.dp))
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        StorageOverviewStat("Audio", cloudFiles.count { it.type == "Audio" }, cloudFiles.filter { it.type == "Audio" }.sumOf { it.sizeBytes.coerceAtLeast(0L) }, totalLibraryBytes, Modifier.weight(1f)) { selectedFilesCategory = "Audio"; selectedTab = "Files" }
-                                        StorageOverviewStat("Documents", cloudFiles.count { it.type == "Documents" }, cloudFiles.filter { it.type == "Documents" }.sumOf { it.sizeBytes.coerceAtLeast(0L) }, totalLibraryBytes, Modifier.weight(1f)) { selectedFilesCategory = "Documents"; selectedTab = "Files" }
-                                    }
-                                    Spacer(Modifier.height(8.dp))
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        StorageOverviewStat("Archives", cloudFiles.count { it.type == "Archives" }, cloudFiles.filter { it.type == "Archives" }.sumOf { it.sizeBytes.coerceAtLeast(0L) }, totalLibraryBytes, Modifier.weight(1f)) { selectedFilesCategory = "Archives"; selectedTab = "Files" }
-                                        StorageOverviewStat("Other Files", cloudFiles.count { it.type == "Other files" }, cloudFiles.filter { it.type == "Other files" }.sumOf { it.sizeBytes.coerceAtLeast(0L) }, totalLibraryBytes, Modifier.weight(1f)) { selectedFilesCategory = "Other files"; selectedTab = "Files" }
                                     }
                                 }
                             }
-                            Spacer(Modifier.height(16.dp))
-                Spacer(Modifier.height(22.dp))
+                            Spacer(Modifier.height(14.dp))
+                            // Segmented category selector — tap a category to jump straight to its filtered Files view.
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(16.dp))
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    "All",
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier
+                                        .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp))
+                                        .clickable { selectedFilesCategory = "All"; selectedTab = "Files" }
+                                        .padding(horizontal = 16.dp, vertical = 9.dp)
+                                )
+                                overviewCategories.forEach { (label, color, items) ->
+                                    Text(
+                                        "$label (${items.size})",
+                                        color = if (items.isNotEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                                        fontSize = 12.5.sp,
+                                        modifier = Modifier
+                                            .clickable(enabled = items.isNotEmpty()) { selectedFilesCategory = label; selectedTab = "Files" }
+                                            .padding(horizontal = 14.dp, vertical = 9.dp)
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(22.dp))
                             if (cloudFiles.isNotEmpty()) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
