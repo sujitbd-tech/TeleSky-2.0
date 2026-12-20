@@ -1,9 +1,10 @@
 {
-  "versionCode": 45,
-  "versionName": "2.2.41",
+  "versionCode": 46,
+  "versionName": "2.2.42",
   "apkUrl": "https://github.com/sujitbd-tech/TeleSky-2.0/releases/latest/download/TeleSky.apk",
-  "sha256": "e1edb59557361d8f96002a6438d02b62d9f58307b30aa00d972e4ec25a44d8f7",
+  "sha256": "4ed141ffa59a8a39eb132e663fc42feecce3d134950a68c67306605eb943fcb0",
   "changelog": [
+    "Removed the Duplicate Finder option from Settings.",
     "Redesigned the Overview tab: a donut-chart storage summary plus a quick category selector to jump straight to Photos, Videos, Audio, Documents, Archives or Other files.",
     "Duplicate Finder now shows a photo thumbnail (or a file-type icon) next to each copy, so it's easy to tell which copy is which before deleting.",
     "New: Duplicate Finder (in Settings) scans your storage for duplicate files and lets you delete the extra copies in one tap.",
