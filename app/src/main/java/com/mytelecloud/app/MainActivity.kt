@@ -694,12 +694,12 @@ private fun TeleSkyHomeScreen(
                 Spacer(Modifier.height(18.dp))
                             val totalLibraryBytes = cloudFiles.sumOf { it.sizeBytes.coerceAtLeast(0L) }
                             val overviewCategories = listOf(
-                                Triple("Photos", CloudGreen, cloudFiles.filter { it.type == "Photos" }),
-                                Triple("Videos", Color(0xFF34D399), cloudFiles.filter { it.type == "Videos" }),
-                                Triple("Audio", Color(0xFFF4B740), cloudFiles.filter { it.type == "Audio" }),
-                                Triple("Documents", Color(0xFFC084FC), cloudFiles.filter { it.type == "Documents" }),
-                                Triple("Archives", Color(0xFFFF8A65), cloudFiles.filter { it.type == "Archives" }),
-                                Triple("Other files", Color(0xFF8FA39B), cloudFiles.filter { it.type == "Other files" })
+                                Triple("Photos", Color(0xFF4388D8), cloudFiles.filter { it.type == "Photos" }),
+                                Triple("Videos", Color(0xFF9362C8), cloudFiles.filter { it.type == "Videos" }),
+                                Triple("Audio", Color(0xFF16C784), cloudFiles.filter { it.type == "Audio" }),
+                                Triple("Documents", Color(0xFFFFA51F), cloudFiles.filter { it.type == "Documents" }),
+                                Triple("Archives", Color(0xFF16C7C5), cloudFiles.filter { it.type == "Archives" }),
+                                Triple("Other files", Color(0xFF8A9AA8), cloudFiles.filter { it.type == "Other files" })
                             )
                             // Hero card: a donut ring breakdown of storage by category, with a legend.
                             Card(
@@ -767,119 +767,26 @@ private fun TeleSkyHomeScreen(
                                     }
                                 }
                             }
-                            Spacer(Modifier.height(14.dp))
-                            // Segmented category selector — tap a category to jump straight to its filtered Files view.
+                            Spacer(Modifier.height(18.dp))
+                            // Category grid — same six categories as the Files dashboard, tap any to jump straight to it.
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(16.dp))
-                                    .horizontalScroll(rememberScrollState())
-                                    .padding(4.dp),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Text(
-                                    "All",
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier
-                                        .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp))
-                                        .clickable { selectedFilesCategory = "All"; selectedTab = "Files" }
-                                        .padding(horizontal = 16.dp, vertical = 9.dp)
-                                )
-                                overviewCategories.forEach { (label, color, items) ->
-                                    Text(
-                                        "$label (${items.size})",
-                                        color = if (items.isNotEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
-                                        fontSize = 12.5.sp,
-                                        modifier = Modifier
-                                            .clickable(enabled = items.isNotEmpty()) { selectedFilesCategory = label; selectedTab = "Files" }
-                                            .padding(horizontal = 14.dp, vertical = 9.dp)
-                                    )
+                                overviewCategories.take(3).forEach { (label, color, items) ->
+                                    OverviewCategoryCard(label, color, items.size, Modifier.weight(1f)) {
+                                        selectedFilesCategory = label; selectedTab = "Files"
+                                    }
                                 }
                             }
-                            Spacer(Modifier.height(22.dp))
-                            if (cloudFiles.isNotEmpty()) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        "Recently Added",
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        fontSize = 19.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Spacer(Modifier.weight(1f))
-                                    Text(
-                                        "View all",
-                                        color = CloudGreen,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.clickable { selectedTab = "Files" }
-                                    )
-                                }
-                                Spacer(Modifier.height(10.dp))
-                
-                                cloudFiles.sortedByDescending { it.dateSeconds }.take(4).forEach { recentFile ->
-                                    Card(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(bottom = 8.dp)
-                                            .clickable {
-                                                selectedFilesCategory = recentFile.type
-                                                selectedTab = "Files"
-                                            },
-                                        colors = CardDefaults.cardColors(
-                                            containerColor = MaterialTheme.colorScheme.surface
-                                        ),
-                                        shape = RoundedCornerShape(14.dp)
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth().padding(13.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Icon(
-                                                imageVector = when (recentFile.type) {
-                                                    "Photos" -> Icons.Default.Image
-                                                    "Videos" -> Icons.Default.VideoLibrary
-                                                    "Audio" -> Icons.Default.Headphones
-                                                    "Documents" -> Icons.Default.Description
-                                                    "Archives" -> Icons.Default.Archive
-                                                    else -> Icons.Default.InsertDriveFile
-                                                },
-                                                contentDescription = null,
-                                                tint = CloudGreen,
-                                                modifier = Modifier.size(25.dp)
-                                            )
-                                            Spacer(Modifier.width(12.dp))
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    recentFile.name,
-                                                    color = MaterialTheme.colorScheme.onSurface,
-                                                    fontSize = 13.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    maxLines = 1
-                                                )
-                                                Spacer(Modifier.height(3.dp))
-                                                Text(
-                                                    "${recentFile.type} • ${if (recentFile.sizeBytes > 0L) formatCloudFileSize(recentFile.sizeBytes) else "Size unavailable"}",
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    fontSize = 11.sp,
-                                                    maxLines = 1
-                                                )
-                                            }
-                                            Spacer(Modifier.width(8.dp))
-                                            Text(
-                                                if (recentFile.dateSeconds > 0) {
-                                                    SimpleDateFormat("dd MMM", Locale.getDefault()).format(Date(recentFile.dateSeconds * 1000L))
-                                                } else {
-                                                    "—"
-                                                },
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                fontSize = 11.sp
-                                            )
-                                        }
+                            Spacer(Modifier.height(10.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                overviewCategories.drop(3).forEach { (label, color, items) ->
+                                    OverviewCategoryCard(label, color, items.size, Modifier.weight(1f)) {
+                                        selectedFilesCategory = label; selectedTab = "Files"
                                     }
                                 }
                             }
@@ -2513,6 +2420,7 @@ private fun CloudFileCard(
     var showFileDetails by remember(item.id) { mutableStateOf(false) }
     var showRenameDialog by remember(item.id) { mutableStateOf(false) }
     var renameDraft by remember(item.id) { mutableStateOf("") }
+    var renameTargetItem by remember(item.id) { mutableStateOf(item) }
     LaunchedEffect(showDetailsRequest) { if (showDetailsRequest) { showFileDetails = true; onDetailsRequestHandled() } }
     var showImagePreview by remember(item.id) { mutableStateOf(false) }
     // Prefetch the photos around the one being viewed so swiping is instant.
@@ -2822,6 +2730,16 @@ private fun CloudFileCard(
                 }
                 IconButton(
                     onClick = {
+                        renameTargetItem = viewerItem
+                        renameDraft = fileRenames[viewerItem.messageId] ?: viewerItem.name
+                        showRenameDialog = true
+                    },
+                    modifier = Modifier.align(Alignment.TopEnd).padding(end = 64.dp, top = 12.dp).background(Color(0x66000000), CircleShape)
+                ) {
+                    Icon(Icons.Default.Edit, contentDescription = "Rename", tint = Color.White)
+                }
+                IconButton(
+                    onClick = {
                         showImagePreview = false
                         imageScale = 1f
                         imageOffset = Offset.Zero
@@ -3096,6 +3014,9 @@ private fun CloudFileCard(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(displayName, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.weight(1f))
+                    IconButton(onClick = { renameTargetItem = item; renameDraft = displayName; showRenameDialog = true }) {
+                        Icon(Icons.Default.Edit, contentDescription = "Rename", tint = Color.White)
+                    }
                     IconButton(onClick = { closeMediaPlayer() }) {
                         Icon(Icons.Default.Close, contentDescription = "Close player and stop playback", tint = Color.White)
                     }
@@ -3276,7 +3197,7 @@ private fun CloudFileCard(
                                 Text("Originally \"${item.name}\"", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                             }
                         }
-                        IconButton(onClick = { renameDraft = displayName; showRenameDialog = true }, modifier = Modifier.size(28.dp)) {
+                        IconButton(onClick = { renameTargetItem = item; renameDraft = displayName; showRenameDialog = true }, modifier = Modifier.size(28.dp)) {
                             Icon(Icons.Default.Edit, contentDescription = "Rename", tint = CloudGreen, modifier = Modifier.size(18.dp))
                         }
                     }
@@ -3333,15 +3254,15 @@ private fun CloudFileCard(
             },
             confirmButton = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (displayName != item.name) {
+                    if (fileRenames[renameTargetItem.messageId] != null) {
                         TextButton(onClick = {
-                            TelegramAuthManager.setFileDisplayName(item.messageId, "")
-                            renameDraft = item.name
+                            TelegramAuthManager.setFileDisplayName(renameTargetItem.messageId, "")
+                            renameDraft = renameTargetItem.name
                             showRenameDialog = false
                         }) { Text("Reset") }
                     }
                     TextButton(onClick = {
-                        TelegramAuthManager.setFileDisplayName(item.messageId, renameDraft)
+                        TelegramAuthManager.setFileDisplayName(renameTargetItem.messageId, renameDraft)
                         showRenameDialog = false
                     }) { Text("Save") }
                     TextButton(onClick = { showRenameDialog = false }) { Text("Cancel") }
@@ -3704,6 +3625,46 @@ private fun TransfersPlaceholderScreen() {
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun OverviewCategoryCard(
+    label: String,
+    color: Color,
+    count: Int,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val displayLabel = when (label) {
+        "Audio" -> "Audios"
+        "Other files" -> "Others"
+        else -> label
+    }
+    val icon = when (label) {
+        "Photos" -> Icons.Default.Image
+        "Videos" -> Icons.Default.VideoLibrary
+        "Audio" -> Icons.Default.MusicNote
+        "Documents" -> Icons.Default.Description
+        "Archives" -> Icons.Default.Archive
+        else -> Icons.Default.InsertDriveFile
+    }
+    Card(
+        modifier = modifier.clickable(onClick = onClick),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
+            Box(
+                modifier = Modifier.size(34.dp).background(color.copy(alpha = 0.18f), RoundedCornerShape(10.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(18.dp))
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(displayLabel, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.5.sp)
+            Text(count.toString(), color = MaterialTheme.colorScheme.onSurface, fontSize = 17.sp, fontWeight = FontWeight.Bold)
         }
     }
 }
