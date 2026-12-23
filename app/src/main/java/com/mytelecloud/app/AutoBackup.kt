@@ -349,19 +349,23 @@ internal class AutoBackupWorker(context: Context, params: WorkerParameters) : Co
         for ((index, doc) in children.withIndex()) {
             if (System.currentTimeMillis() > deadline) break
             val name = doc.name ?: continue
-            val temp = File(app.cacheDir, "autobackup_${System.nanoTime()}_$name")
+            // Each file gets its own uniquely-named temp folder so the file itself keeps
+            // its real name (TDLib names the uploaded document after the local file).
+            val tempDir = File(app.cacheDir, "autobackup_${System.nanoTime()}")
+            tempDir.mkdirs()
+            val temp = File(tempDir, name)
             val copied = runCatching {
                 app.contentResolver.openInputStream(doc.uri)?.use { input ->
                     FileOutputStream(temp).use { output -> input.copyTo(output) }
                 } != null
             }.getOrDefault(false)
             if (!copied || !temp.isFile || temp.length() <= 0L) {
-                temp.delete()
+                tempDir.deleteRecursively()
                 continue
             }
             show("Backing up ${index + 1}/${children.size} from ${folder.name}")
             val ok = uploadAndWait(chatId, temp.absolutePath, name)
-            temp.delete()
+            tempDir.deleteRecursively()
             if (!ok) {
                 AutoBackup.setStatus(app, "Upload paused — will retry")
                 return uploaded
