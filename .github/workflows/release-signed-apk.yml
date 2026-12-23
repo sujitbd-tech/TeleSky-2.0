@@ -114,9 +114,9 @@ jobs:
             "apkUrl": "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/TeleSky.apk",
             "sha256": "$SHA256",
             "changelog": [
-              "Overview tab redesigned: all six categories (Photos, Videos, Audios, Documents, Archives, Others) now show as a clean grid under the donut-chart storage summary, and the Recently Added list has been removed.",
-              "Fixed: the \"what's new\" update pop-up was showing the full changelog history instead of just the current version's changes.",
-              "You can now rename a photo, video or audio file directly from its preview screen (tap the pencil icon), not just from File Details."
+              "New: Auto Backup now supports custom folders, not just Camera. Pick any folder, turn it on, and every new file saved directly inside it (photo, video, audio, document, APK, anything) uploads automatically once Wi-Fi is available.",
+              "You can add as many folders as you like, and turn each one on or off independently from Settings → Auto Backup.",
+              "Camera auto backup still works exactly as before, alongside your custom folders."
             ]
           }
           EOF

@@ -4,12 +4,17 @@ import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
+import androidx.documentfile.provider.DocumentFile
+import org.json.JSONArray
+import org.json.JSONObject
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -19,16 +24,25 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -55,6 +69,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import java.io.File
+import java.io.FileOutputStream
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -87,6 +102,66 @@ internal object AutoBackup {
     fun status(context: Context) = prefs(context).getString("status", "") ?: ""
     fun setStatus(context: Context, text: String) = prefs(context).edit().putString("status", text).apply()
 
+    data class WatchedFolder(val uri: String, val name: String, val enabled: Boolean, val lastSyncMillis: Long)
+
+    private const val FOLDERS_KEY = "watched_folders"
+
+    fun watchedFolders(context: Context): List<WatchedFolder> = runCatching {
+        val raw = prefs(context).getString(FOLDERS_KEY, "[]") ?: "[]"
+        val array = JSONArray(raw)
+        (0 until array.length()).map { i ->
+            val o = array.getJSONObject(i)
+            WatchedFolder(o.getString("uri"), o.getString("name"), o.getBoolean("enabled"), o.optLong("lastSyncMillis", 0L))
+        }
+    }.getOrDefault(emptyList())
+
+    private fun saveWatchedFolders(context: Context, list: List<WatchedFolder>, reschedule: Boolean = true) {
+        val array = JSONArray()
+        list.forEach { folder ->
+            array.put(
+                JSONObject()
+                    .put("uri", folder.uri)
+                    .put("name", folder.name)
+                    .put("enabled", folder.enabled)
+                    .put("lastSyncMillis", folder.lastSyncMillis)
+            )
+        }
+        prefs(context).edit().putString(FOLDERS_KEY, array.toString()).apply()
+        if (reschedule) schedule(context)
+    }
+
+    fun anyFolderEnabled(context: Context): Boolean = watchedFolders(context).any { it.enabled }
+
+    /** Whether the background worker has anything to do at all: Camera backup, or any watched folder. */
+    fun backupActive(context: Context): Boolean = enabled(context) || anyFolderEnabled(context)
+
+    fun addWatchedFolder(context: Context, uri: Uri, name: String) {
+        val existing = watchedFolders(context)
+        if (existing.any { it.uri == uri.toString() }) return
+        // Only files added from this moment on — matches the Camera backup's "only new" behavior.
+        saveWatchedFolders(context, existing + WatchedFolder(uri.toString(), name, true, System.currentTimeMillis()))
+    }
+
+    fun removeWatchedFolder(context: Context, uri: String) {
+        runCatching {
+            context.contentResolver.releasePersistableUriPermission(
+                Uri.parse(uri),
+                Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        }
+        saveWatchedFolders(context, watchedFolders(context).filterNot { it.uri == uri })
+    }
+
+    fun setFolderEnabled(context: Context, uri: String, value: Boolean) {
+        saveWatchedFolders(context, watchedFolders(context).map { if (it.uri == uri) it.copy(enabled = value) else it })
+    }
+
+    fun advanceFolder(context: Context, uri: String, syncedThroughMillis: Long) {
+        saveWatchedFolders(context, watchedFolders(context).map {
+            if (it.uri == uri && syncedThroughMillis > it.lastSyncMillis) it.copy(lastSyncMillis = syncedThroughMillis) else it
+        }, reschedule = false)
+    }
+
     fun hasPermission(context: Context): Boolean {
         val needed = if (Build.VERSION.SDK_INT >= 33)
             listOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)
@@ -114,7 +189,7 @@ internal object AutoBackup {
     fun schedule(context: Context, runNow: Boolean = false) {
         val app = context.applicationContext
         val manager = WorkManager.getInstance(app)
-        if (!enabled(app)) {
+        if (!backupActive(app)) {
             manager.cancelUniqueWork(PERIODIC)
             manager.cancelUniqueWork(ONCE)
             return
@@ -247,12 +322,58 @@ internal class AutoBackupWorker(context: Context, params: WorkerParameters) : Co
         }
     }
 
-    override suspend fun doWork(): Result {
-        if (!AutoBackup.enabled(app)) return Result.success()
-        if (!AutoBackup.hasPermission(app)) {
-            AutoBackup.setStatus(app, "Photo permission needed — open Settings → Auto Backup")
-            return Result.success()
+    /** Uploads one already-local file and waits for it to finish; returns false to signal a retry is needed. */
+    private suspend fun uploadAndWait(chatId: Long, path: String, name: String): Boolean {
+        TelegramAuthManager.sendDocument(chatId, path, name, {}, {})
+        val ok = try {
+            awaitUpload(path)
+        } catch (e: CancellationException) {
+            TelegramAuthManager.cancelUploadByPath(path, chatId)
+            throw e
         }
+        if (!ok) TelegramAuthManager.cancelUploadByPath(path, chatId)
+        return ok
+    }
+
+    /** Copies a SAF document into a temp cache file (TDLib needs a real path), uploads it, then deletes the copy. */
+    private suspend fun backupFolder(folder: AutoBackup.WatchedFolder, chatId: Long, deadline: Long): Int {
+        val tree = runCatching { DocumentFile.fromTreeUri(app, Uri.parse(folder.uri)) }.getOrNull()
+        if (tree == null || !tree.isDirectory) return 0
+        val children = runCatching {
+            tree.listFiles()
+                .filter { it.isFile && it.lastModified() > folder.lastSyncMillis && it.length() > 0L }
+                .sortedBy { it.lastModified() }
+        }.getOrDefault(emptyList())
+
+        var uploaded = 0
+        for ((index, doc) in children.withIndex()) {
+            if (System.currentTimeMillis() > deadline) break
+            val name = doc.name ?: continue
+            val temp = File(app.cacheDir, "autobackup_${System.nanoTime()}_$name")
+            val copied = runCatching {
+                app.contentResolver.openInputStream(doc.uri)?.use { input ->
+                    FileOutputStream(temp).use { output -> input.copyTo(output) }
+                } != null
+            }.getOrDefault(false)
+            if (!copied || !temp.isFile || temp.length() <= 0L) {
+                temp.delete()
+                continue
+            }
+            show("Backing up ${index + 1}/${children.size} from ${folder.name}")
+            val ok = uploadAndWait(chatId, temp.absolutePath, name)
+            temp.delete()
+            if (!ok) {
+                AutoBackup.setStatus(app, "Upload paused — will retry")
+                return uploaded
+            }
+            AutoBackup.advanceFolder(app, folder.uri, doc.lastModified())
+            uploaded++
+        }
+        return uploaded
+    }
+
+    override suspend fun doWork(): Result {
+        if (!AutoBackup.backupActive(app)) return Result.success()
         val chatId = AutoBackup.chatId(app)
         if (chatId == 0L) {
             AutoBackup.setStatus(app, "Choose a backup channel")
@@ -273,35 +394,46 @@ internal class AutoBackupWorker(context: Context, params: WorkerParameters) : Co
         delay(1500)
 
         var uploaded = 0
+        var pausedForRetry = false
         val deadline = System.currentTimeMillis() + 9 * 60_000L
-        for (video in listOf(false, true)) {
-            if (video && !AutoBackup.includeVideos(app)) continue
-            if (video && !wifi && AutoBackup.skipVideosOnData(app)) continue
-            val files = AutoBackup.queryNew(app, video)
-            for ((index, file) in files.withIndex()) {
-                if (System.currentTimeMillis() > deadline) return Result.retry()
-                val f = File(file.path)
-                if (file.name.startsWith(".") || !f.isFile || f.length() <= 0L) {
-                    AutoBackup.advance(app, video, file.id); continue
+
+        if (AutoBackup.enabled(app)) {
+            if (!AutoBackup.hasPermission(app)) {
+                AutoBackup.setStatus(app, "Photo permission needed — open Settings → Auto Backup")
+            } else {
+                cameraLoop@ for (video in listOf(false, true)) {
+                    if (video && !AutoBackup.includeVideos(app)) continue
+                    if (video && !wifi && AutoBackup.skipVideosOnData(app)) continue
+                    val files = AutoBackup.queryNew(app, video)
+                    for ((index, file) in files.withIndex()) {
+                        if (System.currentTimeMillis() > deadline) return Result.retry()
+                        val f = File(file.path)
+                        if (file.name.startsWith(".") || !f.isFile || f.length() <= 0L) {
+                            AutoBackup.advance(app, video, file.id); continue
+                        }
+                        val via = if (AutoBackup.onWifi(app)) "Wi-Fi" else "mobile data"
+                        show("Backing up ${index + 1}/${files.size} (${if (video) "video" else "photo"}) via $via")
+                        val ok = uploadAndWait(chatId, f.absolutePath, file.name)
+                        if (!ok) {
+                            AutoBackup.setStatus(app, "Upload paused — will retry")
+                            pausedForRetry = true
+                            break@cameraLoop
+                        }
+                        AutoBackup.advance(app, video, file.id)
+                        uploaded++
+                    }
                 }
-                val via = if (AutoBackup.onWifi(app)) "Wi-Fi" else "mobile data"
-                show("Backing up ${index + 1}/${files.size} (${if (video) "video" else "photo"}) via $via")
-                TelegramAuthManager.sendDocument(chatId, f.absolutePath, file.name, {}, {})
-                val ok = try {
-                    awaitUpload(f.absolutePath)
-                } catch (e: CancellationException) {
-                    TelegramAuthManager.cancelUploadByPath(f.absolutePath, chatId)
-                    throw e
-                }
-                if (!ok) {
-                    TelegramAuthManager.cancelUploadByPath(f.absolutePath, chatId)
-                    AutoBackup.setStatus(app, "Upload paused — will retry")
-                    return Result.retry()
-                }
-                AutoBackup.advance(app, video, file.id)
-                uploaded++
             }
         }
+
+        if (!pausedForRetry) {
+            for (folder in AutoBackup.watchedFolders(app).filter { it.enabled }) {
+                if (System.currentTimeMillis() > deadline) return Result.retry()
+                uploaded += backupFolder(folder, chatId, deadline)
+            }
+        }
+
+        if (pausedForRetry) return Result.retry()
         val time = java.text.SimpleDateFormat("d MMM, h:mm a", java.util.Locale.getDefault()).format(java.util.Date())
         AutoBackup.setStatus(app, if (uploaded > 0) "Backed up $uploaded file(s) • $time" else "Everything is backed up • $time")
         return Result.success()
@@ -323,11 +455,13 @@ internal fun AutoBackupCard() {
     var showStartDialog by remember { mutableStateOf(false) }
     var showDataWarning by remember { mutableStateOf(false) }
     var showChannelPicker by remember { mutableStateOf(false) }
+    var folders by remember { mutableStateOf(AutoBackup.watchedFolders(context)) }
     val channels by TelegramChannelManager.channels.collectAsState()
     val selected by TelegramChannelManager.selectedChannel.collectAsState()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val anyActive = enabled || folders.any { it.enabled }
 
-    LaunchedEffect(enabled) {
+    LaunchedEffect(enabled, folders) {
         while (true) {
             status = AutoBackup.status(context)
             pending = if (enabled && AutoBackup.hasPermission(context))
@@ -350,6 +484,24 @@ internal fun AutoBackupCard() {
         else android.widget.Toast.makeText(context, "Photo permission is needed for Auto Backup.", android.widget.Toast.LENGTH_LONG).show()
     }
 
+    val folderPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        if (!ensureChannel()) {
+            android.widget.Toast.makeText(context, "Choose a storage channel on the Home screen first.", android.widget.Toast.LENGTH_LONG).show()
+            return@rememberLauncherForActivityResult
+        }
+        runCatching {
+            context.contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        }
+        val doc = DocumentFile.fromTreeUri(context, uri)
+        val name = doc?.name ?: uri.lastPathSegment ?: "Folder"
+        AutoBackup.addWatchedFolder(context, uri, name)
+        folders = AutoBackup.watchedFolders(context)
+    }
+
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
@@ -367,7 +519,7 @@ internal fun AutoBackupCard() {
                 } else if (!AutoBackup.hasPermission(context)) permissionLauncher.launch(AutoBackup.requiredPermissions())
                 else showStartDialog = true
             }
-            if (enabled) {
+            if (anyActive) {
                 Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Backup channel", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
@@ -375,13 +527,17 @@ internal fun AutoBackupCard() {
                     }
                     TextButton(onClick = { showChannelPicker = true }) { Text("Change", color = BackupBlue) }
                 }
-                SettingRow("Include videos", "Videos can be large.", includeVideos) { includeVideos = it; AutoBackup.put(context, "include_videos", it) }
+                if (enabled) {
+                    SettingRow("Include videos", "Videos can be large.", includeVideos) { includeVideos = it; AutoBackup.put(context, "include_videos", it) }
+                }
                 SettingRow("Use mobile data too", if (mobileData) "Data may be used. A notification will show it." else "Wi-Fi only.", mobileData) { on ->
                     if (on) showDataWarning = true else { mobileData = false; AutoBackup.put(context, "mobile_data", false) }
                 }
                 if (mobileData) {
                     SettingRow("Pause when roaming", "Saves money abroad.", skipRoaming) { skipRoaming = it; AutoBackup.put(context, "skip_roaming", it) }
-                    SettingRow("Videos on Wi-Fi only", "On mobile data only photos go.", skipVideosOnData) { skipVideosOnData = it; AutoBackup.put(context, "skip_videos_on_data", it) }
+                    if (enabled) {
+                        SettingRow("Videos on Wi-Fi only", "On mobile data only photos go.", skipVideosOnData) { skipVideosOnData = it; AutoBackup.put(context, "skip_videos_on_data", it) }
+                    }
                 }
                 SettingRow("Only while charging", "Saves battery.", onlyCharging) { onlyCharging = it; AutoBackup.put(context, "only_charging", it) }
                 Spacer(Modifier.height(6.dp))
@@ -400,6 +556,59 @@ internal fun AutoBackupCard() {
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = BackupBlue)
                 ) { Text("Back up now") }
+            }
+        }
+    }
+
+    Spacer(Modifier.height(14.dp))
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(Modifier.padding(18.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("CUSTOM FOLDERS", color = BackupBlue, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "Pick any folder on your phone. Any new file saved directly inside it (photo, video, audio, document, APK — anything) uploads here automatically once Wi-Fi is available. Subfolders are not included.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.5.sp
+                    )
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            TextButton(
+                onClick = { folderPickerLauncher.launch(null) },
+                contentPadding = PaddingValues(horizontal = 0.dp)
+            ) {
+                Icon(Icons.Default.Add, contentDescription = null, tint = BackupBlue, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Add folder", color = BackupBlue, fontWeight = FontWeight.SemiBold)
+            }
+            if (folders.isNotEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                folders.forEach { folder ->
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Text(folder.name, color = MaterialTheme.colorScheme.onSurface, fontSize = 13.5.sp, maxLines = 1, modifier = Modifier.weight(1f))
+                        Switch(checked = folder.enabled, onCheckedChange = { value ->
+                            AutoBackup.setFolderEnabled(context, folder.uri, value)
+                            folders = AutoBackup.watchedFolders(context)
+                        })
+                        IconButton(onClick = {
+                            AutoBackup.removeWatchedFolder(context, folder.uri)
+                            folders = AutoBackup.watchedFolders(context)
+                        }, modifier = Modifier.size(28.dp)) {
+                            Icon(Icons.Default.Close, contentDescription = "Remove folder", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
             }
         }
     }
