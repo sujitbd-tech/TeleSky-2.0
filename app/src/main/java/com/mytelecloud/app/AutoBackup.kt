@@ -466,6 +466,32 @@ internal class AutoBackupWorker(context: Context, params: WorkerParameters) : Co
 
 @Composable
 internal fun AutoBackupCard() {
+    var selectedTab by remember { mutableStateOf("camera") }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        listOf("camera" to "Camera", "folders" to "Custom Folders").forEach { (key, label) ->
+            val active = selectedTab == key
+            TextButton(
+                onClick = { selectedTab = key },
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.textButtonColors(
+                    containerColor = if (active) BackupBlue else MaterialTheme.colorScheme.surface,
+                    contentColor = if (active) Color(0xFF0B1A33) else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            ) { Text(label, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp) }
+        }
+    }
+    Spacer(Modifier.height(14.dp))
+
+    if (selectedTab == "camera") CameraBackupSection() else CustomFoldersSection()
+}
+
+@Composable
+private fun CameraBackupSection() {
     val context = LocalContext.current
     var enabled by remember { mutableStateOf(AutoBackup.enabled(context)) }
     var includeVideos by remember { mutableStateOf(AutoBackup.includeVideos(context)) }
@@ -643,7 +669,7 @@ internal fun AutoBackupCard() {
 }
 
 @Composable
-internal fun CustomFoldersCard() {
+private fun CustomFoldersSection() {
     val context = LocalContext.current
     var folders by remember { mutableStateOf(AutoBackup.watchedFolders(context)) }
     var folderUsesOwnChannel by remember { mutableStateOf(AutoBackup.folderUsesOwnChannel(context)) }

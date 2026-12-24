@@ -1523,8 +1523,6 @@ private fun SecuritySettingsScreen(context: Context, activity: MainActivity, app
             SettingsGroupBox {
                 val backupOn = AutoBackup.enabled(context)
                 SettingsMenuRow("📤", "Auto Backup", if (backupOn) "On • " + AutoBackup.status(context).ifBlank { "Waiting for new photos" } else "Off") { page = "backup" }
-                val foldersOn = AutoBackup.anyFolderEnabled(context)
-                SettingsMenuRow("📁", "Custom Folders", if (foldersOn) "Backing up ${AutoBackup.watchedFolders(context).count { it.enabled }} folder(s)" else "Off") { page = "folders" }
                 SettingsMenuRow("💾", "Backup & Restore", "Save or restore your file index") { page = "restore" }
             }
             SettingsGroupLabel("SECURITY")
@@ -1577,7 +1575,6 @@ private fun SecuritySettingsScreen(context: Context, activity: MainActivity, app
         if (page == "updates") TeleSkyUpdaterCard()
         if (page == "feedback") FeedbackCard()
         if (page == "backup") AutoBackupCard()
-        if (page == "folders") CustomFoldersCard()
         if (page == "account") Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(20.dp),

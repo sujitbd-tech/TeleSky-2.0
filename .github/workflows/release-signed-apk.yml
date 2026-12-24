@@ -114,7 +114,7 @@ jobs:
             "apkUrl": "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/TeleSky.apk",
             "sha256": "$SHA256",
             "changelog": [
-              "Settings → Auto Backup was getting long, so Custom Folders now has its own separate settings page, under Settings → Custom Folders."
+              "Settings → Auto Backup now has two tabs, Camera and Custom Folders, instead of one long scrolling page."
             ]
           }
           EOF
