@@ -1,9 +1,9 @@
 {
-  "versionCode": 50,
-  "versionName": "2.2.46",
+  "versionCode": 51,
+  "versionName": "2.2.47",
   "apkUrl": "https://github.com/sujitbd-tech/TeleSky-2.0/releases/latest/download/TeleSky.apk",
-  "sha256": "83e4f9efa3ecaaae136cb90fa97c90df638abff3da9d29018c3987ba8bd7e45c",
+  "sha256": "68b94149f24b6cc7a3904e979310fe0e722a6eae32e866386ebe8b4d8a9ef310",
   "changelog": [
-    "Custom Folders can now upload to their own separate channel instead of the Camera backup channel. Turn on \"Use a different channel\" under Settings → Auto Backup → Custom Folders and pick a channel."
+    "Settings → Auto Backup was getting long, so Custom Folders now has its own separate settings page, under Settings → Custom Folders."
   ]
 }
