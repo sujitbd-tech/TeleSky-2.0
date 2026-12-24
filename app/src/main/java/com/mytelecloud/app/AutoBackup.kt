@@ -476,23 +476,21 @@ internal fun AutoBackupCard() {
     var channelTitle by remember { mutableStateOf(AutoBackup.chatTitle(context)) }
     var status by remember { mutableStateOf(AutoBackup.status(context)) }
     var pending by remember { mutableStateOf(0) }
+    var anyFolderOn by remember { mutableStateOf(AutoBackup.anyFolderEnabled(context)) }
     var showStartDialog by remember { mutableStateOf(false) }
     var showDataWarning by remember { mutableStateOf(false) }
     var showChannelPicker by remember { mutableStateOf(false) }
-    var pickingFolderChannel by remember { mutableStateOf(false) }
-    var folderUsesOwnChannel by remember { mutableStateOf(AutoBackup.folderUsesOwnChannel(context)) }
-    var folderChannelTitle by remember { mutableStateOf(AutoBackup.folderChatTitle(context)) }
-    var folders by remember { mutableStateOf(AutoBackup.watchedFolders(context)) }
     val channels by TelegramChannelManager.channels.collectAsState()
     val selected by TelegramChannelManager.selectedChannel.collectAsState()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    val anyActive = enabled || folders.any { it.enabled }
+    val anyActive = enabled || anyFolderOn
 
-    LaunchedEffect(enabled, folders) {
+    LaunchedEffect(enabled) {
         while (true) {
             status = AutoBackup.status(context)
             pending = if (enabled && AutoBackup.hasPermission(context))
                 withContext(Dispatchers.IO) { AutoBackup.pendingCount(context) } else 0
+            anyFolderOn = AutoBackup.anyFolderEnabled(context)
             delay(4000)
         }
     }
@@ -509,24 +507,6 @@ internal fun AutoBackupCard() {
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
         if (granted.values.all { it }) showStartDialog = true
         else android.widget.Toast.makeText(context, "Photo permission is needed for Auto Backup.", android.widget.Toast.LENGTH_LONG).show()
-    }
-
-    val folderPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        if (!ensureChannel()) {
-            android.widget.Toast.makeText(context, "Choose a storage channel on the Home screen first.", android.widget.Toast.LENGTH_LONG).show()
-            return@rememberLauncherForActivityResult
-        }
-        runCatching {
-            context.contentResolver.takePersistableUriPermission(
-                uri,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION
-            )
-        }
-        val doc = DocumentFile.fromTreeUri(context, uri)
-        val name = doc?.name ?: uri.lastPathSegment ?: "Folder"
-        AutoBackup.addWatchedFolder(context, uri, name)
-        folders = AutoBackup.watchedFolders(context)
     }
 
     Card(
@@ -552,7 +532,7 @@ internal fun AutoBackupCard() {
                         Text("Backup channel", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
                         Text(channelTitle.ifBlank { "Not chosen" }, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                     }
-                    TextButton(onClick = { pickingFolderChannel = false; showChannelPicker = true }) { Text("Change", color = BackupBlue) }
+                    TextButton(onClick = { showChannelPicker = true }) { Text("Change", color = BackupBlue) }
                 }
                 if (enabled) {
                     SettingRow("Include videos", "Videos can be large.", includeVideos) { includeVideos = it; AutoBackup.put(context, "include_videos", it) }
@@ -583,81 +563,6 @@ internal fun AutoBackupCard() {
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = BackupBlue)
                 ) { Text("Back up now") }
-            }
-        }
-    }
-
-    Spacer(Modifier.height(14.dp))
-
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-    ) {
-        Column(Modifier.padding(18.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("CUSTOM FOLDERS", color = BackupBlue, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        "Pick any folder on your phone. Any new file saved directly inside it (photo, video, audio, document, APK — anything) uploads here automatically once Wi-Fi is available. Subfolders are not included.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.5.sp
-                    )
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-            TextButton(
-                onClick = { folderPickerLauncher.launch(null) },
-                contentPadding = PaddingValues(horizontal = 0.dp)
-            ) {
-                Icon(Icons.Default.Add, contentDescription = null, tint = BackupBlue, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Add folder", color = BackupBlue, fontWeight = FontWeight.SemiBold)
-            }
-            if (folders.isNotEmpty()) {
-                Spacer(Modifier.height(6.dp))
-                folders.forEach { folder ->
-                    Row(
-                        Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Default.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(10.dp))
-                        Text(folder.name, color = MaterialTheme.colorScheme.onSurface, fontSize = 13.5.sp, maxLines = 1, modifier = Modifier.weight(1f))
-                        Switch(checked = folder.enabled, onCheckedChange = { value ->
-                            AutoBackup.setFolderEnabled(context, folder.uri, value)
-                            folders = AutoBackup.watchedFolders(context)
-                        })
-                        IconButton(onClick = {
-                            AutoBackup.removeWatchedFolder(context, folder.uri)
-                            folders = AutoBackup.watchedFolders(context)
-                        }, modifier = Modifier.size(28.dp)) {
-                            Icon(Icons.Default.Close, contentDescription = "Remove folder", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
-                        }
-                    }
-                }
-            }
-            Spacer(Modifier.height(4.dp))
-            SettingRow(
-                "Use a different channel",
-                if (folderUsesOwnChannel) "Custom folders upload separately from Camera." else "Uploads to the same channel as Camera, above.",
-                folderUsesOwnChannel
-            ) { on ->
-                folderUsesOwnChannel = on
-                AutoBackup.setFolderUsesOwnChannel(context, on)
-                if (on && AutoBackup.folderChatId(context) == 0L) {
-                    pickingFolderChannel = true
-                    showChannelPicker = true
-                }
-            }
-            if (folderUsesOwnChannel) {
-                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Custom folders channel", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-                        Text(folderChannelTitle.ifBlank { "Not chosen" }, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                    }
-                    TextButton(onClick = { pickingFolderChannel = true; showChannelPicker = true }) { Text("Change", color = BackupBlue) }
-                }
             }
         }
     }
@@ -700,18 +605,157 @@ internal fun AutoBackupCard() {
         var query by remember { mutableStateOf("") }
         val shown = channels.filter { query.isBlank() || it.title.contains(query.trim(), ignoreCase = true) }
         fun pick(channel: TelegramChannel) {
-            if (pickingFolderChannel) {
-                AutoBackup.setFolderChannel(context, channel)
-                folderChannelTitle = channel.title
-            } else {
-                AutoBackup.setChannel(context, channel)
-                channelTitle = channel.title
-            }
+            AutoBackup.setChannel(context, channel)
+            channelTitle = channel.title
             showChannelPicker = false
         }
         AlertDialog(
             onDismissRequest = { showChannelPicker = false },
-            title = { Text(if (pickingFolderChannel) "Custom folders channel" else "Backup channel") },
+            title = { Text("Backup channel") },
+            text = {
+                Column {
+                    CreateChannelRow(onCreated = { channel -> pick(channel) })
+                    androidx.compose.material3.OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        singleLine = true,
+                        placeholder = { Text("Search channel or Saved Messages") },
+                        trailingIcon = {
+                            if (query.isNotEmpty()) TextButton(onClick = { query = "" }) { Text("Clear") }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        if (channels.isEmpty()) Text("No channels loaded yet. Open Home and tap Refresh.")
+                        else if (shown.isEmpty()) Text("No channel found for \"${query.trim()}\".")
+                        shown.forEach { channel ->
+                            TextButton(onClick = { pick(channel) }, modifier = Modifier.fillMaxWidth()) {
+                                Text(channel.title, maxLines = 1, modifier = Modifier.fillMaxWidth())
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showChannelPicker = false }) { Text("Close") } }
+        )
+    }
+}
+
+@Composable
+internal fun CustomFoldersCard() {
+    val context = LocalContext.current
+    var folders by remember { mutableStateOf(AutoBackup.watchedFolders(context)) }
+    var folderUsesOwnChannel by remember { mutableStateOf(AutoBackup.folderUsesOwnChannel(context)) }
+    var folderChannelTitle by remember { mutableStateOf(AutoBackup.folderChatTitle(context)) }
+    var showChannelPicker by remember { mutableStateOf(false) }
+    val channels by TelegramChannelManager.channels.collectAsState()
+    val selected by TelegramChannelManager.selectedChannel.collectAsState()
+
+    fun ensureChannel(): Boolean {
+        if (folderUsesOwnChannel) return AutoBackup.folderChatId(context) != 0L
+        if (AutoBackup.chatId(context) == 0L) {
+            val channel = selected ?: return false
+            AutoBackup.setChannel(context, channel)
+        }
+        return true
+    }
+
+    val folderPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        if (!ensureChannel()) {
+            android.widget.Toast.makeText(context, "Choose a storage channel on the Home screen first.", android.widget.Toast.LENGTH_LONG).show()
+            return@rememberLauncherForActivityResult
+        }
+        runCatching {
+            context.contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        }
+        val doc = DocumentFile.fromTreeUri(context, uri)
+        val name = doc?.name ?: uri.lastPathSegment ?: "Folder"
+        AutoBackup.addWatchedFolder(context, uri, name)
+        folders = AutoBackup.watchedFolders(context)
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(Modifier.padding(18.dp)) {
+            Text("CUSTOM FOLDERS", color = BackupBlue, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Pick any folder on your phone. Any new file saved directly inside it (photo, video, audio, document, APK — anything) uploads here automatically once Wi-Fi is available. Subfolders are not included.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.5.sp
+            )
+            Spacer(Modifier.height(12.dp))
+            TextButton(
+                onClick = { folderPickerLauncher.launch(null) },
+                contentPadding = PaddingValues(horizontal = 0.dp)
+            ) {
+                Icon(Icons.Default.Add, contentDescription = null, tint = BackupBlue, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Add folder", color = BackupBlue, fontWeight = FontWeight.SemiBold)
+            }
+            if (folders.isNotEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                folders.forEach { folder ->
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Text(folder.name, color = MaterialTheme.colorScheme.onSurface, fontSize = 13.5.sp, maxLines = 1, modifier = Modifier.weight(1f))
+                        Switch(checked = folder.enabled, onCheckedChange = { value ->
+                            AutoBackup.setFolderEnabled(context, folder.uri, value)
+                            folders = AutoBackup.watchedFolders(context)
+                        })
+                        IconButton(onClick = {
+                            AutoBackup.removeWatchedFolder(context, folder.uri)
+                            folders = AutoBackup.watchedFolders(context)
+                        }, modifier = Modifier.size(28.dp)) {
+                            Icon(Icons.Default.Close, contentDescription = "Remove folder", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            SettingRow(
+                "Use a different channel",
+                if (folderUsesOwnChannel) "Custom folders upload separately from Camera." else "Uploads to the same channel as Camera backup.",
+                folderUsesOwnChannel
+            ) { on ->
+                folderUsesOwnChannel = on
+                AutoBackup.setFolderUsesOwnChannel(context, on)
+                if (on && AutoBackup.folderChatId(context) == 0L) showChannelPicker = true
+            }
+            if (folderUsesOwnChannel) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Custom folders channel", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+                        Text(folderChannelTitle.ifBlank { "Not chosen" }, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                    }
+                    TextButton(onClick = { showChannelPicker = true }) { Text("Change", color = BackupBlue) }
+                }
+            }
+        }
+    }
+
+    if (showChannelPicker) {
+        var query by remember { mutableStateOf("") }
+        val shown = channels.filter { query.isBlank() || it.title.contains(query.trim(), ignoreCase = true) }
+        fun pick(channel: TelegramChannel) {
+            AutoBackup.setFolderChannel(context, channel)
+            folderChannelTitle = channel.title
+            showChannelPicker = false
+        }
+        AlertDialog(
+            onDismissRequest = { showChannelPicker = false },
+            title = { Text("Custom folders channel") },
             text = {
                 Column {
                     CreateChannelRow(onCreated = { channel -> pick(channel) })

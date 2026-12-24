@@ -114,7 +114,7 @@ jobs:
             "apkUrl": "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/TeleSky.apk",
             "sha256": "$SHA256",
             "changelog": [
-              "Custom Folders can now upload to their own separate channel instead of the Camera backup channel. Turn on \"Use a different channel\" under Settings → Auto Backup → Custom Folders and pick a channel."
+              "Settings → Auto Backup was getting long, so Custom Folders now has its own separate settings page, under Settings → Custom Folders."
             ]
           }
           EOF
