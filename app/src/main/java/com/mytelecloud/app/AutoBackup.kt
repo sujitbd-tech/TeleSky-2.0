@@ -219,6 +219,25 @@ internal object AutoBackup {
         prefs(context).edit().putLong("chat_id", channel.chatId).putString("chat_title", channel.title).apply()
     }
 
+    /** Whether Custom Folders upload to their own separate channel instead of the Camera one. */
+    fun folderUsesOwnChannel(context: Context) = prefs(context).getBoolean("folder_own_channel", false)
+    fun folderChatId(context: Context) = prefs(context).getLong("folder_chat_id", 0L)
+    fun folderChatTitle(context: Context) = prefs(context).getString("folder_chat_title", "") ?: ""
+
+    fun setFolderUsesOwnChannel(context: Context, value: Boolean) {
+        prefs(context).edit().putBoolean("folder_own_channel", value).apply()
+    }
+
+    fun setFolderChannel(context: Context, channel: TelegramChannel) {
+        prefs(context).edit().putLong("folder_chat_id", channel.chatId).putString("folder_chat_title", channel.title).apply()
+    }
+
+    /** The chat Custom Folders should actually upload to right now: their own channel if set up, else the Camera one. */
+    fun effectiveFolderChatId(context: Context): Long {
+        val own = folderChatId(context)
+        return if (folderUsesOwnChannel(context) && own != 0L) own else chatId(context)
+    }
+
     private fun maxId(context: Context, uri: android.net.Uri): Long {
         context.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns._ID), null, null, "${MediaStore.MediaColumns._ID} DESC")?.use {
             if (it.moveToFirst()) return it.getLong(0)
@@ -431,9 +450,10 @@ internal class AutoBackupWorker(context: Context, params: WorkerParameters) : Co
         }
 
         if (!pausedForRetry) {
+            val folderChatId = AutoBackup.effectiveFolderChatId(app)
             for (folder in AutoBackup.watchedFolders(app).filter { it.enabled }) {
                 if (System.currentTimeMillis() > deadline) return Result.retry()
-                uploaded += backupFolder(folder, chatId, deadline)
+                uploaded += backupFolder(folder, folderChatId, deadline)
             }
         }
 
@@ -459,6 +479,9 @@ internal fun AutoBackupCard() {
     var showStartDialog by remember { mutableStateOf(false) }
     var showDataWarning by remember { mutableStateOf(false) }
     var showChannelPicker by remember { mutableStateOf(false) }
+    var pickingFolderChannel by remember { mutableStateOf(false) }
+    var folderUsesOwnChannel by remember { mutableStateOf(AutoBackup.folderUsesOwnChannel(context)) }
+    var folderChannelTitle by remember { mutableStateOf(AutoBackup.folderChatTitle(context)) }
     var folders by remember { mutableStateOf(AutoBackup.watchedFolders(context)) }
     val channels by TelegramChannelManager.channels.collectAsState()
     val selected by TelegramChannelManager.selectedChannel.collectAsState()
@@ -529,7 +552,7 @@ internal fun AutoBackupCard() {
                         Text("Backup channel", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
                         Text(channelTitle.ifBlank { "Not chosen" }, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                     }
-                    TextButton(onClick = { showChannelPicker = true }) { Text("Change", color = BackupBlue) }
+                    TextButton(onClick = { pickingFolderChannel = false; showChannelPicker = true }) { Text("Change", color = BackupBlue) }
                 }
                 if (enabled) {
                     SettingRow("Include videos", "Videos can be large.", includeVideos) { includeVideos = it; AutoBackup.put(context, "include_videos", it) }
@@ -614,6 +637,28 @@ internal fun AutoBackupCard() {
                     }
                 }
             }
+            Spacer(Modifier.height(4.dp))
+            SettingRow(
+                "Use a different channel",
+                if (folderUsesOwnChannel) "Custom folders upload separately from Camera." else "Uploads to the same channel as Camera, above.",
+                folderUsesOwnChannel
+            ) { on ->
+                folderUsesOwnChannel = on
+                AutoBackup.setFolderUsesOwnChannel(context, on)
+                if (on && AutoBackup.folderChatId(context) == 0L) {
+                    pickingFolderChannel = true
+                    showChannelPicker = true
+                }
+            }
+            if (folderUsesOwnChannel) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Custom folders channel", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+                        Text(folderChannelTitle.ifBlank { "Not chosen" }, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                    }
+                    TextButton(onClick = { pickingFolderChannel = true; showChannelPicker = true }) { Text("Change", color = BackupBlue) }
+                }
+            }
         }
     }
 
@@ -654,16 +699,22 @@ internal fun AutoBackupCard() {
     if (showChannelPicker) {
         var query by remember { mutableStateOf("") }
         val shown = channels.filter { query.isBlank() || it.title.contains(query.trim(), ignoreCase = true) }
+        fun pick(channel: TelegramChannel) {
+            if (pickingFolderChannel) {
+                AutoBackup.setFolderChannel(context, channel)
+                folderChannelTitle = channel.title
+            } else {
+                AutoBackup.setChannel(context, channel)
+                channelTitle = channel.title
+            }
+            showChannelPicker = false
+        }
         AlertDialog(
             onDismissRequest = { showChannelPicker = false },
-            title = { Text("Backup channel") },
+            title = { Text(if (pickingFolderChannel) "Custom folders channel" else "Backup channel") },
             text = {
                 Column {
-                    CreateChannelRow(onCreated = { channel ->
-                        AutoBackup.setChannel(context, channel)
-                        channelTitle = channel.title
-                        showChannelPicker = false
-                    })
+                    CreateChannelRow(onCreated = { channel -> pick(channel) })
                     androidx.compose.material3.OutlinedTextField(
                         value = query,
                         onValueChange = { query = it },
@@ -679,11 +730,7 @@ internal fun AutoBackupCard() {
                         if (channels.isEmpty()) Text("No channels loaded yet. Open Home and tap Refresh.")
                         else if (shown.isEmpty()) Text("No channel found for \"${query.trim()}\".")
                         shown.forEach { channel ->
-                            TextButton(onClick = {
-                                AutoBackup.setChannel(context, channel)
-                                channelTitle = channel.title
-                                showChannelPicker = false
-                            }, modifier = Modifier.fillMaxWidth()) {
+                            TextButton(onClick = { pick(channel) }, modifier = Modifier.fillMaxWidth()) {
                                 Text(channel.title, maxLines = 1, modifier = Modifier.fillMaxWidth())
                             }
                         }
