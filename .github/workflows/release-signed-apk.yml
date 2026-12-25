@@ -114,7 +114,7 @@ jobs:
             "apkUrl": "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/TeleSky.apk",
             "sha256": "$SHA256",
             "changelog": [
-              "Settings → Auto Backup now has two tabs, Camera and Custom Folders, instead of one long scrolling page."
+              "Removed the App Style / Accent Color options added in the last update — Appearance is back to just Light, Dark and System."
             ]
           }
           EOF
