@@ -62,8 +62,6 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.input.pointer.pointerInput
@@ -182,7 +180,7 @@ import kotlinx.coroutines.withContext
 import androidx.compose.ui.platform.LocalContext
 import com.mytelecloud.app.ui.theme.TeleSkyTheme
 
-private val CloudGreen: Color get() = AppTheme.accentState.value
+private val CloudGreen = Color(0xFF4388D8)
 
 class MainActivity : FragmentActivity() {
     fun authenticateBiometric(onSuccess: () -> Unit, onFailure: (String) -> Unit = {}) {
@@ -215,15 +213,12 @@ class MainActivity : FragmentActivity() {
         if (savedInstanceState == null) sharedFileUris = extractSharedFileUris(intent)
         setContent {
             var appearanceMode by remember { mutableStateOf(getSharedPreferences("my_tele_cloud_preferences", Context.MODE_PRIVATE).getString("appearance_mode", "System") ?: "System") }
-            var appStyle by remember { mutableStateOf(AppTheme.style(this)) }
-            var accentHex by remember { mutableStateOf(AppTheme.accentHex(this)) }
             val darkTheme = when (appearanceMode) {
                 "Dark" -> true
                 "Light" -> false
                 else -> isSystemInDarkTheme()
             }
             SideEffect {
-                AppTheme.init(this)
                 window.navigationBarColor = if (darkTheme) android.graphics.Color.rgb(24, 33, 28) else android.graphics.Color.WHITE
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     val currentFlags = window.decorView.systemUiVisibility
@@ -237,37 +232,16 @@ class MainActivity : FragmentActivity() {
                     window.isNavigationBarContrastEnforced = false
                 }
             }
-            TeleSkyTheme(darkTheme = darkTheme, style = appStyle, accent = AppTheme.parseHex(accentHex)) {
-                val vibrantBrush = if (appStyle == "vibrant") {
-                    val accent = AppTheme.parseHex(accentHex)
-                    Brush.verticalGradient(listOf(AppTheme.shade(accent, -0.3f), accent, AppTheme.shade(accent, 0.35f)))
-                } else null
+            TeleSkyTheme(darkTheme = darkTheme) {
                 Surface(
-                    modifier = Modifier.fillMaxSize().then(
-                        if (vibrantBrush != null) Modifier.background(vibrantBrush) else Modifier
-                    ),
-                    color = if (vibrantBrush != null) Color.Transparent else MaterialTheme.colorScheme.background
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.background
                 ) {
-                    TeleSkyHomeScreen(
-                        this,
-                        appearanceMode,
-                        sharedFileUris,
-                        onAppearanceChange = { mode ->
-                            appearanceMode = mode
-                            getSharedPreferences("my_tele_cloud_preferences", Context.MODE_PRIVATE)
-                                .edit().putString("appearance_mode", mode).apply()
-                        },
-                        appStyle = appStyle,
-                        onStyleChange = { style ->
-                            appStyle = style
-                            AppTheme.setStyle(this, style)
-                        },
-                        accentHex = accentHex,
-                        onAccentChange = { hex ->
-                            accentHex = hex
-                            AppTheme.setAccent(this, hex)
-                        }
-                    )
+                    TeleSkyHomeScreen(this, appearanceMode, sharedFileUris) { mode ->
+                        appearanceMode = mode
+                        getSharedPreferences("my_tele_cloud_preferences", Context.MODE_PRIVATE)
+                            .edit().putString("appearance_mode", mode).apply()
+                    }
                 }
             }
         }
@@ -311,11 +285,7 @@ private fun TeleSkyHomeScreen(
     activity: MainActivity,
     appearanceMode: String,
     sharedFileUris: List<Uri>,
-    onAppearanceChange: (String) -> Unit,
-    appStyle: String,
-    onStyleChange: (String) -> Unit,
-    accentHex: String,
-    onAccentChange: (String) -> Unit
+    onAppearanceChange: (String) -> Unit
 ) {
     val context = activity.applicationContext
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
@@ -702,10 +672,7 @@ private fun TeleSkyHomeScreen(
         }
     ) { innerPadding ->
         if (selectedTab == "Settings") {
-            SecuritySettingsScreen(
-                context, activity, appearanceMode, onAppearanceChange,
-                appStyle, onStyleChange, accentHex, onAccentChange
-            ) { showOnboarding = true }
+            SecuritySettingsScreen(context, activity, appearanceMode, onAppearanceChange) { showOnboarding = true }
         } else if (selectedTab == "Files") {
             FilesBrowserScreen(selectedStorageChannel, selectedFilesCategory, onCategoryChange = { selectedFilesCategory = it }, onRefresh = { refreshEntireApp() })
         } else if (selectedTab == "Transfers") {
@@ -1508,17 +1475,7 @@ private fun SettingsMenuRow(icon: String, title: String, subtitle: String, onCli
 }
 
 @Composable
-private fun SecuritySettingsScreen(
-    context: Context,
-    activity: MainActivity,
-    appearanceMode: String,
-    onAppearanceChange: (String) -> Unit,
-    appStyle: String,
-    onStyleChange: (String) -> Unit,
-    accentHex: String,
-    onAccentChange: (String) -> Unit,
-    onShowGuide: () -> Unit
-) {
+private fun SecuritySettingsScreen(context: Context, activity: MainActivity, appearanceMode: String, onAppearanceChange: (String) -> Unit, onShowGuide: () -> Unit) {
     var pinEnabled by remember { mutableStateOf(AppSecurity.isPinEnabled(context)) }
     var biometricEnabled by remember { mutableStateOf(AppSecurity.isBiometricEnabled(context)) }
     var showPinDialog by remember { mutableStateOf(false) }
@@ -1610,58 +1567,6 @@ private fun SecuritySettingsScreen(
                         Column(Modifier.padding(start = 8.dp)) {
                             Text(when (mode) { "System" -> "System default"; else -> "$mode mode" }, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
                             if (mode == "System") Text("Follows your phone's current theme.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                        }
-                    }
-                }
-                Spacer(Modifier.height(14.dp))
-                Text("APP STYLE", color = CloudGreen, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                Spacer(Modifier.height(10.dp))
-                val styleLabels = mapOf("classic" to "Classic", "glass" to "Glass", "neumorphic" to "Neumorphic", "vibrant" to "Vibrant")
-                val accent = AppTheme.parseHex(accentHex)
-                AppTheme.styles.chunked(2).forEach { rowStyles ->
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        rowStyles.forEach { styleId ->
-                            val selected = appStyle == styleId
-                            val swatch: androidx.compose.ui.graphics.Brush = when (styleId) {
-                                "classic" -> Brush.linearGradient(listOf(Color(0xFF161B19), Color(0xFF161B19)))
-                                "glass" -> Brush.linearGradient(listOf(accent.copy(alpha = 0.55f), Color(0xFF0A0B07)))
-                                "neumorphic" -> Brush.linearGradient(listOf(Color(0xFFE6EAF0), Color(0xFFE6EAF0)))
-                                else -> Brush.linearGradient(listOf(AppTheme.shade(accent, -0.3f), AppTheme.shade(accent, 0.35f)))
-                            }
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                                    .border(2.dp, if (selected) CloudGreen else Color.Transparent, RoundedCornerShape(14.dp))
-                                    .clickable { onStyleChange(styleId) }
-                                    .padding(10.dp)
-                            ) {
-                                Box(Modifier.fillMaxWidth().height(32.dp).clip(RoundedCornerShape(9.dp)).background(swatch))
-                                Spacer(Modifier.height(7.dp))
-                                Text(styleLabels[styleId] ?: styleId, color = MaterialTheme.colorScheme.onSurface, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(10.dp))
-                }
-                Spacer(Modifier.height(4.dp))
-                Text("ACCENT COLOR", color = CloudGreen, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                Spacer(Modifier.height(10.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    AppTheme.accents.forEach { hex ->
-                        val color = AppTheme.parseHex(hex)
-                        val selected = accentHex.equals(hex, ignoreCase = true)
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .background(color)
-                                .border(2.dp, if (selected) MaterialTheme.colorScheme.onSurface else Color.Transparent, CircleShape)
-                                .clickable { onAccentChange(hex) },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (selected) Text("✓", color = if (AppTheme.isLight(color)) Color(0xFF14160E) else Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                         }
                     }
                 }
