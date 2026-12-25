@@ -114,7 +114,7 @@ jobs:
             "apkUrl": "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/TeleSky.apk",
             "sha256": "$SHA256",
             "changelog": [
-              "Removed the App Style / Accent Color options added in the last update — Appearance is back to just Light, Dark and System."
+              "Overview now shows a Storage Growth chart — your cumulative cloud storage, month by month."
             ]
           }
           EOF

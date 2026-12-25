@@ -27,6 +27,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.result.contract.ActivityResultContracts
 import java.io.File
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.time.LocalTime
@@ -787,6 +788,66 @@ private fun TeleSkyHomeScreen(
                                 overviewCategories.drop(3).forEach { (label, color, items) ->
                                     OverviewCategoryCard(label, color, items.size, Modifier.weight(1f)) {
                                         selectedFilesCategory = label; selectedTab = "Files"
+                                    }
+                                }
+                            }
+                            val monthlyAdd = remember(cloudFiles) {
+                                cloudFiles.groupBy { storageMonthKey(it.dateSeconds) }
+                                    .mapValues { (_, items) -> items.sumOf { it.sizeBytes.coerceAtLeast(0L) } }
+                            }
+                            val growthPoints = remember(monthlyAdd) { buildStorageGrowthPoints(monthlyAdd) }
+                            if (growthPoints.size >= 2) {
+                                Spacer(Modifier.height(18.dp))
+                                Card(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(24.dp),
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                                ) {
+                                    Column(Modifier.padding(20.dp)) {
+                                        Text("STORAGE GROWTH", color = CloudGreen, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                                        Spacer(Modifier.height(4.dp))
+                                        Text("How your cloud has grown, month by month.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                                        Spacer(Modifier.height(18.dp))
+                                        val maxBytes = growthPoints.maxOf { it.second }.coerceAtLeast(1L)
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().height(110.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            growthPoints.forEach { (_, bytes) ->
+                                                val fraction = (bytes.toFloat() / maxBytes.toFloat()).coerceIn(0.04f, 1f)
+                                                Box(
+                                                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                                                    contentAlignment = Alignment.BottomCenter
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .fillMaxHeight(fraction)
+                                                            .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
+                                                            .background(CloudGreen)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        Spacer(Modifier.height(8.dp))
+                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                            growthPoints.forEach { (monthKey, _) ->
+                                                Text(
+                                                    storageMonthLabel(monthKey),
+                                                    modifier = Modifier.weight(1f),
+                                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    fontSize = 10.5.sp
+                                                )
+                                            }
+                                        }
+                                        Spacer(Modifier.height(12.dp))
+                                        Text(
+                                            "Now: ${formatCloudFileSize(growthPoints.last().second)}",
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
                                     }
                                 }
                             }
@@ -3400,6 +3461,46 @@ internal fun formatCloudFileSize(bytes: Long): String {
     if (bytes < 1024 * 1024) return "${bytes / 1024} KB"
     if (bytes < 1024L * 1024L * 1024L) return String.format(Locale.getDefault(), "%.1f MB", bytes / (1024.0 * 1024.0))
     return String.format(Locale.getDefault(), "%.2f GB", bytes / (1024.0 * 1024.0 * 1024.0))
+}
+
+/** Year*100 + month (1-12) bucket for a file's upload date, used by the Storage Growth chart. */
+private fun storageMonthKey(dateSeconds: Int): Int {
+    val cal = Calendar.getInstance()
+    cal.timeInMillis = dateSeconds.toLong() * 1000L
+    return cal.get(Calendar.YEAR) * 100 + (cal.get(Calendar.MONTH) + 1)
+}
+
+private fun storageMonthLabel(monthKey: Int): String {
+    val year = monthKey / 100
+    val month = monthKey % 100
+    val cal = Calendar.getInstance()
+    cal.set(year, month - 1, 1)
+    return SimpleDateFormat("MMM", Locale.getDefault()).format(cal.time)
+}
+
+/**
+ * Cumulative storage size at the end of each month from the first-ever upload through the
+ * current month (gaps filled in), capped to the most recent 6 months so the chart stays readable.
+ */
+private fun buildStorageGrowthPoints(monthlyAdd: Map<Int, Long>): List<Pair<Int, Long>> {
+    if (monthlyAdd.isEmpty()) return emptyList()
+    val now = Calendar.getInstance()
+    val currentKey = now.get(Calendar.YEAR) * 100 + (now.get(Calendar.MONTH) + 1)
+    val earliestKey = monthlyAdd.keys.minOrNull() ?: return emptyList()
+    val allKeys = mutableListOf<Int>()
+    var year = earliestKey / 100
+    var month = earliestKey % 100
+    while (year * 100 + month <= currentKey) {
+        allKeys.add(year * 100 + month)
+        month += 1
+        if (month > 12) { month = 1; year += 1 }
+    }
+    val shown = allKeys.takeLast(6)
+    var cumulative = allKeys.takeWhile { it < shown.first() }.sumOf { monthlyAdd[it] ?: 0L }
+    return shown.map { key ->
+        cumulative += monthlyAdd[key] ?: 0L
+        key to cumulative
+    }
 }
 
 @Composable
