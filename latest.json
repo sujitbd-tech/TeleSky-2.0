@@ -1,9 +1,9 @@
 {
-  "versionCode": 52,
-  "versionName": "2.2.48",
+  "versionCode": 53,
+  "versionName": "2.2.49",
   "apkUrl": "https://github.com/sujitbd-tech/TeleSky-2.0/releases/latest/download/TeleSky.apk",
-  "sha256": "8acd9f3b7c1bf5d18e1f1d0eab55009bc60992c88684b6186de756e80116582c",
+  "sha256": "ec724f16e8b5339fb2ec68140e15130e7409e00ea1e79615a913d8eefc24287e",
   "changelog": [
-    "Settings → Auto Backup now has two tabs, Camera and Custom Folders, instead of one long scrolling page."
+    "Settings → Appearance: choose an App Style (Classic, Glass, Neumorphic, Vibrant) and an Accent Color, applied across the whole app."
   ]
 }
