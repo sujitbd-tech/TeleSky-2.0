@@ -1,9 +1,9 @@
 {
-  "versionCode": 54,
-  "versionName": "2.2.50",
+  "versionCode": 55,
+  "versionName": "2.2.51",
   "apkUrl": "https://github.com/sujitbd-tech/TeleSky-2.0/releases/latest/download/TeleSky.apk",
-  "sha256": "60cbade1f18d14b7e1579a24fa859cf9cc1d07b0b8abb08536281e2ab453a027",
+  "sha256": "2d8baa2ffba782bea5d43dc7d158143fd8a2dab244dbc54ffa40939418be0f44",
   "changelog": [
-    "Removed the App Style / Accent Color options added in the last update — Appearance is back to just Light, Dark and System."
+    "Overview now shows a Storage Growth chart — your cumulative cloud storage, month by month."
   ]
 }
