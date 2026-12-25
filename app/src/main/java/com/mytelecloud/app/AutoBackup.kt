@@ -80,7 +80,7 @@ import androidx.compose.foundation.verticalScroll
 import kotlinx.coroutines.withContext
 
 /** Settings and scheduling for the automatic Camera backup. */
-private val BackupBlue = Color(0xFF4388D8)
+private val BackupBlue: Color get() = AppTheme.accentState.value
 
 internal object AutoBackup {
     private const val PREFS = "my_tele_cloud_auto_backup"
