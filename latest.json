@@ -1,11 +1,10 @@
 {
-  "versionCode": 56,
-  "versionName": "2.2.52",
+  "versionCode": 57,
+  "versionName": "2.2.53",
   "apkUrl": "https://github.com/sujitbd-tech/TeleSky-2.0/releases/latest/download/TeleSky.apk",
-  "sha256": "b66e01865db7b1c238ce97bfe2b734ba6831bac1e1eaf2d678a4e81acc10182e",
+  "sha256": "31d2873353c0c15dc3c9e8f9dc7d8ed25545a83680a30285dbbb28928db03502",
   "changelog": [
-    "Storage Growth chart now shows how much was uploaded in each month, instead of a running total.",
-    "Fixed: files in a Custom Folder under DCIM (e.g. DCIM/Facebook) were sometimes also picked up by Camera backup and sent to the wrong channel.",
-    "Fixed: fullscreen video could cancel itself and keep playing in the background when rotating to landscape."
+    "Auto Backup now sends a notification if it pauses or stalls, instead of failing silently in the background.",
+    "Increased how long Auto Backup waits for Telegram to reconnect in the background before giving up for that run."
   ]
 }
