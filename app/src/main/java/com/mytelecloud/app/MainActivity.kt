@@ -806,19 +806,29 @@ private fun TeleSkyHomeScreen(
                                     Column(Modifier.padding(20.dp)) {
                                         Text("STORAGE GROWTH", color = CloudGreen, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                                         Spacer(Modifier.height(4.dp))
-                                        Text("How your cloud has grown, month by month.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                                        Text("How much you uploaded, month by month.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                                         Spacer(Modifier.height(18.dp))
                                         val maxBytes = growthPoints.maxOf { it.second }.coerceAtLeast(1L)
                                         Row(
-                                            modifier = Modifier.fillMaxWidth().height(110.dp),
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                            modifier = Modifier.fillMaxWidth().height(130.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            verticalAlignment = Alignment.Bottom
                                         ) {
                                             growthPoints.forEach { (_, bytes) ->
-                                                val fraction = (bytes.toFloat() / maxBytes.toFloat()).coerceIn(0.04f, 1f)
-                                                Box(
+                                                val fraction = (bytes.toFloat() / maxBytes.toFloat()).coerceIn(if (bytes > 0L) 0.04f else 0f, 1f)
+                                                Column(
                                                     modifier = Modifier.weight(1f).fillMaxHeight(),
-                                                    contentAlignment = Alignment.BottomCenter
+                                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                                    verticalArrangement = Arrangement.Bottom
                                                 ) {
+                                                    Text(
+                                                        if (bytes > 0L) formatCloudFileSize(bytes) else "—",
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        fontSize = 9.5.sp,
+                                                        maxLines = 1,
+                                                        softWrap = false
+                                                    )
+                                                    Spacer(Modifier.height(4.dp))
                                                     Box(
                                                         modifier = Modifier
                                                             .fillMaxWidth()
@@ -843,7 +853,7 @@ private fun TeleSkyHomeScreen(
                                         }
                                         Spacer(Modifier.height(12.dp))
                                         Text(
-                                            "Now: ${formatCloudFileSize(growthPoints.last().second)}",
+                                            "Total in these months: ${formatCloudFileSize(growthPoints.sumOf { it.second })}",
                                             color = MaterialTheme.colorScheme.onSurface,
                                             fontSize = 13.sp,
                                             fontWeight = FontWeight.SemiBold
@@ -3045,23 +3055,31 @@ private fun CloudFileCard(
             properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = !isVideoFullscreen)
         ) {
             val dialogView = androidx.compose.ui.platform.LocalView.current
-            SideEffect {
-                val w = (dialogView.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
-                if (w != null && item.type == "Videos") {
-                    androidx.core.view.WindowCompat.setDecorFitsSystemWindows(w, !isVideoFullscreen)
-                    val ctl = androidx.core.view.WindowInsetsControllerCompat(w, dialogView)
-                    if (isVideoFullscreen) {
-                        w.setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT)
-                        if (android.os.Build.VERSION.SDK_INT >= 28) {
-                            w.attributes = w.attributes.also {
-                                it.layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-                            }
+            val configOrientation = androidx.compose.ui.platform.LocalConfiguration.current.orientation
+            // Forcing the device to landscape AND resizing this Dialog's own window in the same
+            // instant can make the window glitch and appear to close while playback keeps going
+            // underneath it. Keying on configOrientation makes this effect re-run once the real
+            // rotation lands (Compose recomposes on configuration changes), instead of racing it;
+            // the delay+fallback below still applies the layout if a device can't rotate at all.
+            LaunchedEffect(isVideoFullscreen, configOrientation, dialogView) {
+                val w = (dialogView.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window ?: return@LaunchedEffect
+                if (item.type != "Videos") return@LaunchedEffect
+                if (isVideoFullscreen && configOrientation != android.content.res.Configuration.ORIENTATION_LANDSCAPE) {
+                    delay(700)
+                }
+                androidx.core.view.WindowCompat.setDecorFitsSystemWindows(w, !isVideoFullscreen)
+                val ctl = androidx.core.view.WindowInsetsControllerCompat(w, dialogView)
+                if (isVideoFullscreen) {
+                    w.setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT)
+                    if (android.os.Build.VERSION.SDK_INT >= 28) {
+                        w.attributes = w.attributes.also {
+                            it.layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
                         }
-                        ctl.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                        ctl.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
-                    } else {
-                        ctl.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
                     }
+                    ctl.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    ctl.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+                } else {
+                    ctl.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
                 }
             }
             Box(modifier = if (item.type == "Videos" && isVideoFullscreen) Modifier.fillMaxSize().background(Color.Black) else Modifier.fillMaxWidth()) {
@@ -3479,8 +3497,9 @@ private fun storageMonthLabel(monthKey: Int): String {
 }
 
 /**
- * Cumulative storage size at the end of each month from the first-ever upload through the
- * current month (gaps filled in), capped to the most recent 6 months so the chart stays readable.
+ * How many bytes were newly uploaded in each month, from the first-ever upload through the
+ * current month (gaps filled in as 0), capped to the most recent 6 months so the chart stays
+ * readable. This is per-month, not a running total — it answers "how much went up in June?".
  */
 private fun buildStorageGrowthPoints(monthlyAdd: Map<Int, Long>): List<Pair<Int, Long>> {
     if (monthlyAdd.isEmpty()) return emptyList()
@@ -3496,11 +3515,7 @@ private fun buildStorageGrowthPoints(monthlyAdd: Map<Int, Long>): List<Pair<Int,
         if (month > 12) { month = 1; year += 1 }
     }
     val shown = allKeys.takeLast(6)
-    var cumulative = allKeys.takeWhile { it < shown.first() }.sumOf { monthlyAdd[it] ?: 0L }
-    return shown.map { key ->
-        cumulative += monthlyAdd[key] ?: 0L
-        key to cumulative
-    }
+    return shown.map { key -> key to (monthlyAdd[key] ?: 0L) }
 }
 
 @Composable

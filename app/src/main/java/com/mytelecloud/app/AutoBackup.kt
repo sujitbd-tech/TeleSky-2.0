@@ -11,6 +11,8 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import androidx.documentfile.provider.DocumentFile
 import org.json.JSONArray
@@ -259,10 +261,26 @@ internal object AutoBackup {
 
     data class MediaFile(val id: Long, val path: String, val name: String, val size: Long)
 
+    /**
+     * Best-effort absolute filesystem path for a Custom Folder's SAF tree Uri, when it's on the
+     * primary external storage volume (the common case). Used only to avoid double-backing-up a
+     * file that's already handled by the Custom Folders loop — e.g. some phones save things like
+     * DCIM/Facebook, which would otherwise also match the Camera backup's "%/DCIM/%" scan below
+     * and get uploaded a second time, to the Camera channel instead of the folder's own channel.
+     */
+    private fun primaryStoragePathFor(treeUri: Uri): String? {
+        val docId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull() ?: return null
+        val parts = docId.split(":", limit = 2)
+        if (parts.size != 2 || parts[0] != "primary") return null
+        return "${Environment.getExternalStorageDirectory().absolutePath}/${parts[1]}"
+    }
+
     fun queryNew(context: Context, video: Boolean, limit: Int = 200): List<MediaFile> {
         val uri = if (video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
         val key = if (video) "last_video_id" else "last_image_id"
         val last = prefs(context).getLong(key, 0L)
+        val excludedFolderPaths = watchedFolders(context).filter { it.enabled }
+            .mapNotNull { runCatching { primaryStoragePathFor(Uri.parse(it.uri)) }.getOrNull() }
         val result = ArrayList<MediaFile>()
         context.contentResolver.query(
             uri,
@@ -273,6 +291,7 @@ internal object AutoBackup {
         )?.use { cursor ->
             while (cursor.moveToNext() && result.size < limit) {
                 val path = cursor.getString(1) ?: continue
+                if (excludedFolderPaths.any { folderPath -> path.startsWith("$folderPath/") }) continue
                 val name = cursor.getString(2) ?: File(path).name
                 result += MediaFile(cursor.getLong(0), path, name, cursor.getLong(3))
             }
@@ -451,6 +470,10 @@ internal class AutoBackupWorker(context: Context, params: WorkerParameters) : Co
 
         if (!pausedForRetry) {
             val folderChatId = AutoBackup.effectiveFolderChatId(app)
+            if (folderChatId != chatId) {
+                withContext(Dispatchers.Main) { TelegramAuthManager.prepareChat(folderChatId) }
+                delay(500)
+            }
             for (folder in AutoBackup.watchedFolders(app).filter { it.enabled }) {
                 if (System.currentTimeMillis() > deadline) return Result.retry()
                 uploaded += backupFolder(folder, folderChatId, deadline)
