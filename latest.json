@@ -1,9 +1,11 @@
 {
-  "versionCode": 55,
-  "versionName": "2.2.51",
+  "versionCode": 56,
+  "versionName": "2.2.52",
   "apkUrl": "https://github.com/sujitbd-tech/TeleSky-2.0/releases/latest/download/TeleSky.apk",
-  "sha256": "2d8baa2ffba782bea5d43dc7d158143fd8a2dab244dbc54ffa40939418be0f44",
+  "sha256": "b66e01865db7b1c238ce97bfe2b734ba6831bac1e1eaf2d678a4e81acc10182e",
   "changelog": [
-    "Overview now shows a Storage Growth chart — your cumulative cloud storage, month by month."
+    "Storage Growth chart now shows how much was uploaded in each month, instead of a running total.",
+    "Fixed: files in a Custom Folder under DCIM (e.g. DCIM/Facebook) were sometimes also picked up by Camera backup and sent to the wrong channel.",
+    "Fixed: fullscreen video could cancel itself and keep playing in the background when rotating to landscape."
   ]
 }
