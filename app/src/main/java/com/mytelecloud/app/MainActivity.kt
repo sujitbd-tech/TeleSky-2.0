@@ -3650,7 +3650,10 @@ private fun TransfersPlaceholderScreen() {
                             }
                             if (upload.status.contains("Failed", ignoreCase = true) ||
                                 upload.status.contains("Interrupted", ignoreCase = true)) {
-                                TextButton(onClick = { TelegramAuthManager.retryUpload(upload) }) {
+                                TextButton(onClick = { TelegramAuthManager.removeUpload(upload.filePath) }) {
+                                    Text("Remove", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                TextButton(onClick = { TelegramAuthManager.retryUpload(context, upload) }) {
                                     Text("Retry", color = CloudGreen)
                                 }
                             }
@@ -3713,10 +3716,15 @@ private fun TransfersPlaceholderScreen() {
                         }
                         if (transfer.status.contains("failed", ignoreCase = true) ||
                             transfer.status.contains("could not save", ignoreCase = true)) {
-                            TextButton(onClick = {
-                                TelegramAuthManager.retryDownload(context, transfer.fileId, transfer.fileName)
-                            }) {
-                                Text("Retry", color = CloudGreen)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TextButton(onClick = { TelegramAuthManager.removeDownload(transfer.fileId) }) {
+                                    Text("Remove", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                TextButton(onClick = {
+                                    TelegramAuthManager.retryDownload(context, transfer.fileId, transfer.fileName)
+                                }) {
+                                    Text("Retry", color = CloudGreen)
+                                }
                             }
                         }
                         if (transfer.status in setOf("Starting download", "Downloading")) {

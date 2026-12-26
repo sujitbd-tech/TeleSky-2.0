@@ -114,8 +114,8 @@ jobs:
             "apkUrl": "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/TeleSky.apk",
             "sha256": "$SHA256",
             "changelog": [
-              "Auto Backup now sends a notification if it pauses or stalls, instead of failing silently in the background.",
-              "Increased how long Auto Backup waits for Telegram to reconnect in the background before giving up for that run."
+              "Transfers: added a Remove button so a stuck Failed upload or download can be dismissed.",
+              "Fixed: Retry on a failed upload now actually tries to reconnect to Telegram instead of instantly failing again."
             ]
           }
           EOF

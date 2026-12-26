@@ -436,12 +436,32 @@ object TelegramAuthManager {
         }
     }
 
-    fun retryUpload(transfer: CloudUploadTransfer) {
+    fun retryUpload(context: Context, transfer: CloudUploadTransfer) {
         if (!uploadRetryInFlight.add(transfer.filePath)) return
+        attemptUploadRetry(context, transfer, waited = 0)
+    }
+
+    /**
+     * Retries an upload, but first gives Telegram a chance to reconnect if the client
+     * isn't ready yet — tapping Retry used to instantly re-report the same "not connected"
+     * failure without ever trying to reconnect. Polls [state] for up to ~20 seconds before
+     * giving up, mirroring the wait loop already used by AutoBackupWorker.
+     */
+    private fun attemptUploadRetry(context: Context, transfer: CloudUploadTransfer, waited: Int) {
         val activeClient = client
         if (activeClient == null || transfer.chatId <= 0L) {
-            uploadRetryInFlight.remove(transfer.filePath)
-            updateUploadTransfer(transfer.filePath, transfer.fileName, transfer.progress, "Failed: Telegram is not connected.", transfer.chatId)
+            if (waited == 0) {
+                updateUploadTransfer(transfer.filePath, transfer.fileName, transfer.progress, "Reconnecting to Telegram…", transfer.chatId)
+                if (!initialized) initialize(context.applicationContext)
+            }
+            if (waited >= 20) {
+                updateUploadTransfer(transfer.filePath, transfer.fileName, transfer.progress, "Failed: Telegram is not connected.", transfer.chatId)
+                uploadRetryInFlight.remove(transfer.filePath)
+                return
+            }
+            Handler(Looper.getMainLooper()).postDelayed({
+                attemptUploadRetry(context, transfer, waited + 1)
+            }, 1000)
             return
         }
         try {
@@ -492,6 +512,19 @@ object TelegramAuthManager {
 
     fun clearCompletedDownloadHistory() {
         mutableDownloadTransfers.value = mutableDownloadTransfers.value.filterNot { it.status.startsWith("Saved to") }
+        persistDownloadTransfers()
+    }
+
+    /** Removes one upload entry regardless of its status — e.g. a stuck Failed item. */
+    fun removeUpload(filePath: String) {
+        uploadRetryInFlight.remove(filePath)
+        mutableUploadTransfers.value = mutableUploadTransfers.value.filterNot { it.filePath == filePath }
+        persistUploadTransfers()
+    }
+
+    /** Removes one download entry regardless of its status — e.g. a stuck Failed item. */
+    fun removeDownload(fileId: Int) {
+        mutableDownloadTransfers.value = mutableDownloadTransfers.value.filterNot { it.fileId == fileId }
         persistDownloadTransfers()
     }
 
@@ -670,7 +703,7 @@ object TelegramAuthManager {
                         if (uploadMessageIdsByPath.containsKey(it.filePath)) {
                             updateUploadTransfer(it.filePath, it.fileName, it.progress, "Uploading", it.chatId)
                         } else {
-                            retryUpload(it)
+                            retryUpload(context, it)
                         }
                     }
                     mutableDownloadTransfers.value.filter { it.status == "Waiting for Internet" }.forEach {
