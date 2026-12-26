@@ -1,10 +1,10 @@
 {
-  "versionCode": 57,
-  "versionName": "2.2.53",
+  "versionCode": 58,
+  "versionName": "2.2.54",
   "apkUrl": "https://github.com/sujitbd-tech/TeleSky-2.0/releases/latest/download/TeleSky.apk",
-  "sha256": "31d2873353c0c15dc3c9e8f9dc7d8ed25545a83680a30285dbbb28928db03502",
+  "sha256": "23130803185a7275c43ab27e51b43545b184e66d21cc94c09e8a92034ae64c9c",
   "changelog": [
-    "Auto Backup now sends a notification if it pauses or stalls, instead of failing silently in the background.",
-    "Increased how long Auto Backup waits for Telegram to reconnect in the background before giving up for that run."
+    "Transfers: added a Remove button so a stuck Failed upload or download can be dismissed.",
+    "Fixed: Retry on a failed upload now actually tries to reconnect to Telegram instead of instantly failing again."
   ]
 }
