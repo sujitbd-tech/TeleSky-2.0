@@ -90,6 +90,10 @@ internal object AutoBackup {
     private const val ONCE = "telesky_auto_backup_once"
     const val CHANNEL_ID = "telesky_backup"
     const val NOTIFICATION_ID = 4102
+    const val ALERT_CHANNEL_ID = "telesky_backup_alerts"
+    const val ALERT_NOTIFICATION_ID = 4103
+    private const val LAST_PAUSE_ALERT_AT = "last_pause_alert_at"
+    private const val PAUSE_ALERT_COOLDOWN_MS = 15 * 60_000L
 
     fun prefs(context: Context) = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -312,6 +316,18 @@ internal object AutoBackup {
         val caps = cm.getNetworkCapabilities(cm.activeNetwork ?: return false) ?: return false
         return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
     }
+
+    /**
+     * True at most once every [PAUSE_ALERT_COOLDOWN_MS] — lets a pause/fail notification fire
+     * once per episode instead of on every WorkManager retry while the same issue persists.
+     */
+    fun shouldAlertPause(context: Context): Boolean {
+        val now = System.currentTimeMillis()
+        val last = prefs(context).getLong(LAST_PAUSE_ALERT_AT, 0L)
+        if (now - last < PAUSE_ALERT_COOLDOWN_MS) return false
+        prefs(context).edit().putLong(LAST_PAUSE_ALERT_AT, now).apply()
+        return true
+    }
 }
 
 internal class AutoBackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
@@ -329,6 +345,33 @@ internal class AutoBackupWorker(context: Context, params: WorkerParameters) : Co
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .build()
+    }
+
+    /**
+     * A normal (dismissible, alerting) notification for when backup actually pauses or stalls —
+     * the ongoing progress notification above is low-importance/silent, so a real pause can go
+     * unnoticed until the app happens to be opened. Rate-limited via [AutoBackup.shouldAlertPause]
+     * so repeated retries of the same issue don't spam the user.
+     */
+    private fun notifyPause(text: String) {
+        if (!AutoBackup.shouldAlertPause(app)) return
+        val manager = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= 26) {
+            manager.createNotificationChannel(
+                NotificationChannel(AutoBackup.ALERT_CHANNEL_ID, "Auto Backup alerts", NotificationManager.IMPORTANCE_DEFAULT)
+            )
+        }
+        val n = NotificationCompat.Builder(app, AutoBackup.ALERT_CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_sys_warning)
+            .setContentTitle("TeleSky Auto Backup paused")
+            .setContentText(text)
+            .setAutoCancel(true)
+            .build()
+        try {
+            manager.notify(AutoBackup.ALERT_NOTIFICATION_ID, n)
+        } catch (_: SecurityException) {
+            // Notification permission not granted — status is still visible in-app.
+        }
     }
 
     private suspend fun show(text: String) {
@@ -406,6 +449,7 @@ internal class AutoBackupWorker(context: Context, params: WorkerParameters) : Co
             tempDir.deleteRecursively()
             if (!ok) {
                 AutoBackup.setStatus(app, "Upload paused — will retry")
+                notifyPause("A file from ${folder.name} didn't upload — will retry automatically.")
                 return uploaded
             }
             AutoBackup.advanceFolder(app, folder.uri, doc.lastModified())
@@ -429,7 +473,11 @@ internal class AutoBackupWorker(context: Context, params: WorkerParameters) : Co
         withContext(Dispatchers.Main) { TelegramAuthManager.initialize(app) }
         var waited = 0
         while (TelegramAuthManager.state.value.stage != "ready") {
-            if (waited >= 90) { AutoBackup.setStatus(app, "Waiting for Telegram connection"); return Result.retry() }
+            if (waited >= 180) {
+                AutoBackup.setStatus(app, "Waiting for Telegram connection")
+                notifyPause("Couldn't reach Telegram in the background — will retry automatically. Opening the app can speed this up.")
+                return Result.retry()
+            }
             delay(1000); waited++
         }
         TelegramAuthManager.prepareChat(chatId)
@@ -458,6 +506,7 @@ internal class AutoBackupWorker(context: Context, params: WorkerParameters) : Co
                         val ok = uploadAndWait(chatId, f.absolutePath, file.name)
                         if (!ok) {
                             AutoBackup.setStatus(app, "Upload paused — will retry")
+                            notifyPause("A ${if (video) "video" else "photo"} didn't upload — will retry automatically.")
                             pausedForRetry = true
                             break@cameraLoop
                         }
