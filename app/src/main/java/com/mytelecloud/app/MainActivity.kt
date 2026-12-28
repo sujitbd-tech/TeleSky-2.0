@@ -133,6 +133,7 @@ import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -374,6 +375,8 @@ private fun TeleSkyHomeScreen(
     }
     var showTelegramLogin by remember { mutableStateOf(false) }
     var loginInput by remember { mutableStateOf("") }
+    var selectedPhoneCountry by remember { mutableStateOf(CountryCodes.default) }
+    var showCountryPicker by remember { mutableStateOf(false) }
     val telegramLoginFocus = remember { FocusRequester() }
     var showAllChannels by remember { mutableStateOf(false) }
     var channelSearchQuery by remember { mutableStateOf("") }
@@ -1398,7 +1401,26 @@ private fun TeleSkyHomeScreen(
                             Text("Login with QR code instead")
                         }
                     }
-                    if (needsInput) {
+                    if (needsInput && authState.stage == "phone") {
+                        Spacer(Modifier.height(12.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedButton(
+                                onClick = { showCountryPicker = true },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                            ) {
+                                Text("${selectedPhoneCountry.flag} ${selectedPhoneCountry.dialCode}")
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            OutlinedTextField(
+                                value = loginInput,
+                                onValueChange = { input -> loginInput = input.filter { it.isDigit() } },
+                                singleLine = true,
+                                label = { Text("Phone number") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                                modifier = Modifier.weight(1f).focusRequester(telegramLoginFocus)
+                            )
+                        }
+                    } else if (needsInput) {
                         Spacer(Modifier.height(12.dp))
                         OutlinedTextField(
                             value = loginInput,
@@ -1407,7 +1429,6 @@ private fun TeleSkyHomeScreen(
                             label = {
                                 Text(
                                     when (authState.stage) {
-                                        "phone" -> "Phone number (+880…)"
                                         "code" -> "Telegram verification code"
                                         else -> "2-Step Verification password"
                                     }
@@ -1416,7 +1437,6 @@ private fun TeleSkyHomeScreen(
                             visualTransformation = if (authState.stage == "password") PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
                             keyboardOptions = KeyboardOptions(
                                 keyboardType = when (authState.stage) {
-                                    "phone" -> KeyboardType.Phone
                                     "code" -> KeyboardType.Number
                                     else -> KeyboardType.Password
                                 }
@@ -1435,7 +1455,7 @@ private fun TeleSkyHomeScreen(
                     enabled = needsInput && loginInput.isNotBlank(),
                     onClick = {
                         when (authState.stage) {
-                            "phone" -> TelegramAuthManager.submitPhone(loginInput)
+                            "phone" -> TelegramAuthManager.submitPhone(selectedPhoneCountry.dialCode + loginInput)
                             "code" -> TelegramAuthManager.submitCode(loginInput)
                             "password" -> TelegramAuthManager.submitPassword(loginInput)
                         }
@@ -1468,6 +1488,54 @@ private fun TeleSkyHomeScreen(
                         }
                     )
                 }
+            }
+        )
+    }
+
+    if (showCountryPicker) {
+        var countrySearch by remember { mutableStateOf("") }
+        val filteredCountries = remember(countrySearch) {
+            if (countrySearch.isBlank()) CountryCodes.all
+            else CountryCodes.all.filter {
+                it.name.contains(countrySearch, ignoreCase = true) || it.dialCode.contains(countrySearch)
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { showCountryPicker = false },
+            title = { Text("Select country", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(Modifier.heightIn(max = 420.dp)) {
+                    OutlinedTextField(
+                        value = countrySearch,
+                        onValueChange = { countrySearch = it },
+                        singleLine = true,
+                        label = { Text("Search country") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    LazyColumn {
+                        items(filteredCountries) { country ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        selectedPhoneCountry = country
+                                        showCountryPicker = false
+                                    }
+                                    .padding(vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(country.flag, fontSize = 18.sp)
+                                Spacer(Modifier.width(10.dp))
+                                Text(country.name, modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface)
+                                Text(country.dialCode, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showCountryPicker = false }) { Text("Close") }
             }
         )
     }
