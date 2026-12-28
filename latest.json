@@ -1,10 +1,9 @@
 {
-  "versionCode": 58,
-  "versionName": "2.2.54",
+  "versionCode": 59,
+  "versionName": "2.2.55",
   "apkUrl": "https://github.com/sujitbd-tech/TeleSky-2.0/releases/latest/download/TeleSky.apk",
-  "sha256": "23130803185a7275c43ab27e51b43545b184e66d21cc94c09e8a92034ae64c9c",
+  "sha256": "56cb5a14a323577d9af25ae7870cd166abcce9e15a5012fa257b157c5c79e908",
   "changelog": [
-    "Transfers: added a Remove button so a stuck Failed upload or download can be dismissed.",
-    "Fixed: Retry on a failed upload now actually tries to reconnect to Telegram instead of instantly failing again."
+    "Connect Telegram: added a country picker for the phone number — pick your country and the dialing code is filled in automatically, so you only type your local number."
   ]
 }
