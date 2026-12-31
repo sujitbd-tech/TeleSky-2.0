@@ -729,7 +729,7 @@ private fun CameraBackupSection() {
                         else if (shown.isEmpty()) Text("No channel found for \"${query.trim()}\".")
                         shown.forEach { channel ->
                             TextButton(onClick = { pick(channel) }, modifier = Modifier.fillMaxWidth()) {
-                                Text(channel.title, maxLines = 1, modifier = Modifier.fillMaxWidth())
+                                Text(channel.displayLabel, maxLines = 1, modifier = Modifier.fillMaxWidth())
                             }
                         }
                     }
@@ -873,7 +873,7 @@ private fun CustomFoldersSection() {
                         else if (shown.isEmpty()) Text("No channel found for \"${query.trim()}\".")
                         shown.forEach { channel ->
                             TextButton(onClick = { pick(channel) }, modifier = Modifier.fillMaxWidth()) {
-                                Text(channel.title, maxLines = 1, modifier = Modifier.fillMaxWidth())
+                                Text(channel.displayLabel, maxLines = 1, modifier = Modifier.fillMaxWidth())
                             }
                         }
                     }

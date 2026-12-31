@@ -1200,7 +1200,7 @@ private fun TeleSkyHomeScreen(
                                 ) {
                                     Icon(Icons.Default.Cloud, contentDescription = null, tint = CloudGreen)
                                     Text(
-                                        if (channel.isSavedMessages) "Saved Messages • Personal" else channel.title,
+                                        channel.displayLabel,
                                         color = MaterialTheme.colorScheme.onSurface,
                                         fontWeight = FontWeight.SemiBold,
                                         modifier = Modifier.weight(1f).padding(start = 10.dp)

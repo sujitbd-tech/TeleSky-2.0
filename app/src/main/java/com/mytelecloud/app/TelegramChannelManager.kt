@@ -9,8 +9,17 @@ import android.content.Context
 data class TelegramChannel(
     val chatId: Long,
     val title: String,
-    val isSavedMessages: Boolean = false
+    val isSavedMessages: Boolean = false,
+    val isGroup: Boolean = false
 )
+
+/** How a storage destination should read in any channel/group picker list. */
+val TelegramChannel.displayLabel: String
+    get() = when {
+        isSavedMessages -> "Saved Messages • Personal"
+        isGroup -> "$title • Group"
+        else -> title
+    }
 
 object TelegramChannelManager {
     private val mutableChannels = MutableStateFlow<List<TelegramChannel>>(emptyList())
@@ -32,7 +41,9 @@ object TelegramChannelManager {
                     val item = array.optJSONObject(index) ?: continue
                     val id = item.optLong("chatId")
                     val title = item.optString("title")
-                    if (id != 0L && title.isNotBlank()) add(TelegramChannel(id, title, item.optBoolean("isSavedMessages", false)))
+                    if (id != 0L && title.isNotBlank()) {
+                        add(TelegramChannel(id, title, item.optBoolean("isSavedMessages", false), item.optBoolean("isGroup", false)))
+                    }
                 }
             }
         } catch (_: Exception) {
@@ -47,6 +58,7 @@ object TelegramChannelManager {
                 put("chatId", channel.chatId)
                 put("title", channel.title)
                 put("isSavedMessages", channel.isSavedMessages)
+                put("isGroup", channel.isGroup)
             })
         }
         context.getSharedPreferences("my_tele_cloud_channels", Context.MODE_PRIVATE)
@@ -123,14 +135,14 @@ object TelegramChannelManager {
                 }
             }
 
-            fun addChannel(chat: TdApi.Chat) {
+            fun addChannel(chat: TdApi.Chat, isGroup: Boolean = false) {
                 synchronized(found) {
                     found.removeAll { it.chatId == chat.id }
-                    found.add(TelegramChannel(chat.id, chat.title))
+                    found.add(TelegramChannel(chat.id, chat.title, isGroup = isGroup))
                 }
                 val selected = mutableSelectedChannel.value
                 if (selected?.chatId == chat.id && selected.title != chat.title) {
-                    val refreshedChannel = TelegramChannel(chat.id, chat.title)
+                    val refreshedChannel = TelegramChannel(chat.id, chat.title, isGroup = selected.isGroup)
                     mutableSelectedChannel.value = refreshedChannel
                     context?.getSharedPreferences("my_tele_cloud_storage", Context.MODE_PRIVATE)
                         ?.edit()?.putString("storage_channel_title", chat.title)?.apply()
@@ -168,11 +180,17 @@ object TelegramChannelManager {
                     if (type is TdApi.ChatTypeSupergroup) {
                         telegramClient.send(TdApi.GetSupergroup(type.supergroupId)) { groupResult ->
                             if (generation != loadGeneration || telegramClient !== client) return@send
-                            if (groupResult is TdApi.Supergroup && groupResult.isChannel) {
-                                addChannel(chatResult)
+                            if (groupResult is TdApi.Supergroup) {
+                                // A supergroup with isChannel = true is a broadcast Channel;
+                                // otherwise it's an ordinary (often large/upgraded) Group.
+                                addChannel(chatResult, isGroup = !groupResult.isChannel)
                             }
                             finishChat()
                         }
+                    } else if (type is TdApi.ChatTypeBasicGroup) {
+                        // A small group that hasn't been upgraded to a supergroup yet.
+                        addChannel(chatResult, isGroup = true)
+                        finishChat()
                     } else {
                         finishChat()
                     }

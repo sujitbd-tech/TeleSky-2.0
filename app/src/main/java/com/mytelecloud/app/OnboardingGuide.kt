@@ -394,7 +394,7 @@ private fun ChannelSetupStep(onDone: () -> Unit) {
                             .padding(vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(if (channel.isSavedMessages) "Saved Messages • Personal" else channel.title, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
+                        Text(channel.displayLabel, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
                     }
                 }
                 Spacer(Modifier.height(10.dp))

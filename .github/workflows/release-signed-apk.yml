@@ -114,7 +114,7 @@ jobs:
             "apkUrl": "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/TeleSky.apk",
             "sha256": "$SHA256",
             "changelog": [
-              "Connect Telegram: added a country picker for the phone number — pick your country and the dialing code is filled in automatically, so you only type your local number."
+              "Telegram Groups can now be chosen as a storage destination, not just Channels — shown everywhere a channel is picked, labeled as \"Group\" so it's easy to tell apart."
             ]
           }
           EOF
